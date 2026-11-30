@@ -1,7 +1,7 @@
 {
   "name": "remotepad2",
   "private": true,
-  "version": "0.1.0-nightly.20261129",
+  "version": "0.1.0-nightly.20261130",
   "type": "module",
   "packageManager": "pnpm@10.15.0",
   "engines": {
@@ -25,6 +25,6 @@
   },
   "remotepad2Build": {
     "source": "1b5ef399185a6040ce28594742d95b1e28131a2e",
-    "date": "20261129"
+    "date": "20261130"
   }
 }
