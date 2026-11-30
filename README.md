@@ -8,7 +8,7 @@ Run several agent sessions in their own projects. Switch between real terminals,
 
 [![CI](https://github.com/fkwai/remotePad2/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/fkwai/remotePad2/actions/workflows/ci.yml)
 [![Nightly](https://github.com/fkwai/remotePad2/actions/workflows/nightly.yml/badge.svg)](https://github.com/fkwai/remotePad2/actions/workflows/nightly.yml)
-[Development branch](https://github.com/fkwai/remotePad2/tree/dev) · [中文说明](docs/README.zh-CN.md) · [Workbench guide](docs/WORKBENCH_GUIDE.md)
+[Stable release](https://github.com/fkwai/remotePad2/releases/tag/v0.1.0) · [Development branch](https://github.com/fkwai/remotePad2/tree/dev) · [中文说明](docs/README.zh-CN.md) · [Workbench guide](docs/WORKBENCH_GUIDE.md)
 
 </div>
 
@@ -26,10 +26,10 @@ RemotePad brings a Herdr-style multi-session workflow to the browser, with an ed
 
 ## Quick start
 
-Local requirements: **Node.js 22+** and **pnpm 10.15.0**. The default GitHub branch is `main`; use `dev` for current development features.
+Local requirements: **Node.js 22+** and **pnpm 10.15.0**. **v0.1.0** is the stable baseline on `main`; use `dev` for ongoing development.
 
 ```sh
-git clone --branch dev https://github.com/fkwai/remotePad2.git
+git clone --branch main https://github.com/fkwai/remotePad2.git
 cd remotePad2
 pnpm install --frozen-lockfile
 pnpm build
@@ -39,10 +39,10 @@ pnpm gateway
 In a second terminal, start the development channel:
 
 ```sh
-pnpm lanes start dev
+pnpm lanes start main
 ```
 
-Open **http://127.0.0.1:6020/dev/**. A running channel is left untouched by `start`.
+Open **http://127.0.0.1:6020/main/**. A running channel is left untouched by `start`.
 
 For frontend development, `pnpm dev` serves Vite at **6021** with the local backend at **6020**. Use an isolated checkout/runtime for development; leave existing user sessions running.
 
@@ -74,7 +74,7 @@ flowchart LR
 
 `apps/web` owns the UI, `apps/server` the local backend/gateway, `apps/worker` the Linux Go worker, and `packages/protocol` the shared browser/API types. Node remains the fallback worker for other targets and App-owned remote conversations.
 
-The Go worker is built in CI for **Linux amd64 and arm64** and delivered as a binary. Supported Linux targets need OpenSSH forwarding, a POSIX shell and tar; they do not need Go, Node or pnpm installed for the worker. Node fallback targets need Node.js 22+ with npm. See the [SSH reference](docs/WORKBENCH_GUIDE.md#ssh).
+The Go worker is built in CI for **Linux amd64 and arm64** and delivered as a binary. `worker-release.json` pins the default to the stable **v0.1.0** asset and its SHA-256, independently of the frontend branch. dev/nightly changes do not upgrade it automatically. Matching installed workers and their shells are reused. Developers can explicitly set `REMOTEPAD2_WORKER_ARCHIVE` to test a different archive. Supported Linux targets need OpenSSH forwarding, a POSIX shell and tar; they do not need Go, Node or pnpm installed for the worker. Node fallback targets need Node.js 22+ with npm. See the [SSH reference](docs/WORKBENCH_GUIDE.md#ssh).
 
 ## Sessions and lifecycle
 

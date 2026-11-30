@@ -61,3 +61,9 @@ pnpm lanes start dev
 构建/测试：`pnpm build`、`pnpm test`、`pnpm test:e2e`、`pnpm test:gateway`；Go worker 在 `apps/worker` 运行 `go test -race ./...`。CI 会额外验证 Go worker 的 SSH 接入和 Linux 两种架构。
 
 下一步重点：可靠的 agent 活动/审批状态、更多历史源、跨机器总览、更多布局以及编辑器/debugger 协作。
+
+## 稳定版本
+
+当前稳定基线为 **v0.1.0**（main）。普通使用可 clone main 并运行 `pnpm lanes start main`，打开 `http://127.0.0.1:6020/main/`；dev 用于继续开发。
+
+Linux 远程 worker 默认由 `worker-release.json` 固定到 v0.1.0 release，下载和缓存都校验 SHA-256。dev/nightly 的代码修改不会自动升级远程 worker。相同二进制继续复用原有后端和 shell；开发时可显式设置 `REMOTEPAD2_WORKER_ARCHIVE` 测试其他版本。发布 release 不会重启当前实例。

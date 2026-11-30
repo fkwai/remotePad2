@@ -1,13 +1,16 @@
-import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {promisify} from 'node:util';
 
-const run = promisify(execFile);
 const archiveName = 'worker-binaries.tar.gz';
 const maxArchiveSize = 24 * 1024 * 1024;
+
+export async function workerRelease(root:string) {
+  const release=JSON.parse(await readFile(path.join(root,'worker-release.json'),'utf8'));
+  if(!release || !/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(release.tag) || !/^[a-f0-9]{40}$/.test(release.sourceTree) || !/^[a-f0-9]{64}$/.test(release.sha256))throw new Error('Invalid stable worker release.');
+  return release as {tag:string;sourceTree:string;sha256:string};
+}
 
 export async function goWorkerArchive(root: string, staging: string) {
   if (process.env.REMOTEPAD2_REMOTE_WORKER === 'node') return;
@@ -16,15 +19,18 @@ export async function goWorkerArchive(root: string, staging: string) {
   if (override) {
     data = await readFile(override);
   } else {
-    const {stdout} = await run('git', ['-C', root, 'rev-parse', 'HEAD:apps/worker'], {timeout: 2000});
-    const tree = stdout.trim();
-    if (!/^[a-f0-9]{40}$/.test(tree)) throw new Error('Invalid worker source revision.');
-    const cache = path.join(os.homedir(), '.remotepad2', 'worker-downloads', tree);
+    const release=await workerRelease(root);
+    // Cache by source tree so promotion reuses exactly the previously verified bytes.
+    const cache = path.join(os.homedir(), '.remotepad2', 'worker-downloads', release.sourceTree);
+    const verify=(bytes:Buffer)=>{
+      if(createHash('sha256').update(bytes).digest('hex')!==release.sha256)throw new Error('Stable worker archive checksum mismatch.');
+      return bytes;
+    };
     const archive = path.join(cache, archiveName);
     data = await readFile(archive).catch(async (error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
       const response = await fetch(
-        'https://github.com/fkwai/remotePad2/releases/download/worker-' + tree + '/' + archiveName,
+        'https://github.com/fkwai/remotePad2/releases/download/' + release.tag + '/' + archiveName,
         {signal: AbortSignal.timeout(15000)},
       );
       if (!response.ok || !response.body) throw new Error('Worker release download returned HTTP ' + response.status + '.');
@@ -35,7 +41,7 @@ export async function goWorkerArchive(root: string, staging: string) {
         if (size > maxArchiveSize) throw new Error('Worker archive exceeds 24 MB.');
         chunks.push(chunk);
       }
-      const downloaded = Buffer.concat(chunks);
+      const downloaded = verify(Buffer.concat(chunks));
       await mkdir(cache, {recursive: true, mode: 0o700});
       const temporary = archive + '.' + randomUUID();
       try {
@@ -46,6 +52,7 @@ export async function goWorkerArchive(root: string, staging: string) {
       }
       return downloaded;
     });
+    verify(data);
   }
   if (data.length === 0 || data.length > maxArchiveSize) throw new Error('Invalid worker archive size.');
   await writeFile(path.join(staging, archiveName), data, {mode: 0o600});

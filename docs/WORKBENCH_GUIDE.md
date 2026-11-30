@@ -200,3 +200,7 @@ Overrides: `REMOTEPAD2_GATEWAY_PORT` changes the one public port;
 `REMOTEPAD2_LANES_DIR` changes the managed worktree root. Use the same gateway
 port for all lane commands. Gateway checks: `pnpm test:gateway` (or
 `E2E_CHANNEL=chrome pnpm test:gateway`).
+
+### Stable remote worker
+
+The default Linux worker is pinned by `worker-release.json` to a normal release tag, source tree and archive SHA-256. Frontend/local backend branches are independent of this pin. Update the pin deliberately after validating a new worker; dev/nightly changes alone must not replace remote sessions. Explicit `REMOTEPAD2_WORKER_ARCHIVE` overrides the pin for development. Promoting identical verified bytes preserves the remote revision and PTYs. Non-Linux and Codex App IPC targets retain the Node fallback.
