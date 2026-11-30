@@ -230,3 +230,9 @@ Terminal-first web workbench, developed in this repository on dev.
   recording EXIT status. Bash 5 can otherwise record zero after Ctrl+C and
   wrongly enter tunnel health polling. The PTY regression asserts code 130
   and a usable shell after cancellation; Linux PR CI must pass before merge.
+
+- Linux SSH reconnect probes the installed Go worker with empty stdin before any
+  upload. Matching workers (and their PTYs) are reused; only probe exit 42
+  (missing binary / unsupported target) falls back to uploading. Other SSH or
+  startup failures stay visible. Never stream an archive just to discard it on
+  a warm reconnect. Isolated SSH regression checks the same PID and no drain.

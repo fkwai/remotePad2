@@ -55,7 +55,7 @@ export async function goWorkerArchive(root: string, staging: string) {
   };
 }
 
-export function goBootstrap(archive: string, channel: string, revision: string) {
+export function goBootstrap(archive: string, channel: string, revision: string, reuseOnly = false) {
   return `
     worker_arch=
     case "$(uname -s):$(uname -m)" in
@@ -63,10 +63,11 @@ export function goBootstrap(archive: string, channel: string, revision: string) 
       Linux:aarch64|Linux:arm64) worker_arch=arm64 ;;
     esac
     if [ -n "$worker_arch" ] && ! test -S "\${CODEX_HOME:-$HOME/.codex}/ipc/ipc.sock"; then
-      echo 'REMOTEPAD2_PHASE=Preparing Go worker' >&2
+      echo 'REMOTEPAD2_PHASE=${reuseOnly ? 'Checking installed Go worker' : 'Preparing Go worker'}' >&2
       install="$HOME/.remotepad2/backend/${channel}/${revision}"
       binary="$install/worker"
       if ! test -x "$binary"; then
+        ${reuseOnly ? 'exit 42' : ''}
         mkdir -p "$install"
         stage=$(mktemp "$install/.worker.XXXXXXXX")
         trap 'rm -f "$stage"' EXIT
@@ -75,7 +76,7 @@ export function goBootstrap(archive: string, channel: string, revision: string) 
         chmod 700 "$stage"
         mv -f "$stage" "$binary"
       else
-        cat >/dev/null
+        ${reuseOnly ? "echo 'REMOTEPAD2_PHASE=Reusing installed Go worker' >&2" : 'cat >/dev/null'}
       fi
       socketdir="/tmp/rp2-$(id -u)-${channel}-${revision}"
       mkdir -m 700 "$socketdir" 2>/dev/null || test -d "$socketdir"
@@ -99,6 +100,6 @@ export function goBootstrap(archive: string, channel: string, revision: string) 
       printf '\\nREMOTEPAD2_UID=%s\\nREMOTEPAD2_REVISION=%s\\n' "$(id -u)" ${revision}
       exit 0
     fi
-    echo 'REMOTEPAD2_PHASE=Using Node worker on this target' >&2
+    ${reuseOnly ? 'exit 42' : "echo 'REMOTEPAD2_PHASE=Using Node worker on this target' >&2"}
 `;
 }

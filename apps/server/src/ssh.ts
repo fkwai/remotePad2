@@ -149,6 +149,17 @@ ${displayCommand(['tar','-cf',archive,'-C',root,...packageFiles])}
     transport={input,dir:tunnel,socket:tunnel+'/api.sock',control:tunnel+'/control.sock'};
     const output=dir+'/bootstrap.out',result=dir+'/result',script=dir+'/connect.sh';
     const ssh=displayCommand(['ssh',...common,...options,'-o','ControlMaster=no','-o','ControlPath=none','-o','ClearAllForwardings=yes','--',host,bootstrap]);
+    const probe=goWorker ? displayCommand(['ssh',...common,...options,'-o','ControlMaster=no','-o','ControlPath=none','-o','ClearAllForwardings=yes','--',host,'set -eux\n'+goBootstrap(goWorker.name,runtime.channel,goWorker.revision,true)]) : undefined;
+    const upload=`echo 'REMOTEPAD2_PHASE=Uploading backend'\n${ssh} < ${displayCommand([archive])} | tee ${displayCommand([output])}`;
+    const prepare=probe ? `if ${probe} </dev/null | tee ${displayCommand([output])}; then
+  :
+else
+  probe_code=$?
+  # Only a missing installation / unsupported runtime requests an upload.
+  # Authentication, host-key, cancellation and startup failures stay failures.
+  if test "$probe_code" -ne 42; then exit "$probe_code"; fi
+  ${upload}
+fi` : upload;
     const master=displayCommand(['ssh',...common,...options,'-M','-S',transport.control,'-f','-N','-o','ExitOnForwardFailure=yes','-L']);
     // bash -x runs in the ordinary PTY: commands, raw output and /dev/tty auth
     // all use the same interactive terminal. The authenticated master detaches.
@@ -159,7 +170,7 @@ set -euo pipefail
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'code=$?; printf "%s\\n" "$code" > ${displayCommand([result])}' EXIT
-${ssh} < ${displayCommand([archive])} | tee ${displayCommand([output])}
+${prepare}
 uid=$(sed -n 's/^REMOTEPAD2_UID=\\([0-9]*\\)$/\\1/p' ${displayCommand([output])} | tail -1)
 test -n "$uid"
 revision=$(sed -n 's/^REMOTEPAD2_REVISION=\\([a-f0-9]\\{20\\}\\)$/\\1/p' ${displayCommand([output])} | tail -1)
