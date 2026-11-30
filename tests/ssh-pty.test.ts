@@ -63,6 +63,6 @@ exit 42
   } finally {
     await closeSsh();await app.close();
     if(before===undefined)delete process.env.HOME;else process.env.HOME=before;
-    await rm(home,{recursive:true,force:true});
+    await rm(home,{recursive:true,force:true,maxRetries:3,retryDelay:100});
   }
 });

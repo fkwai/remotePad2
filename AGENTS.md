@@ -236,3 +236,11 @@ Terminal-first web workbench, developed in this repository on dev.
   (missing binary / unsupported target) falls back to uploading. Other SSH or
   startup failures stay visible. Never stream an archive just to discard it on
   a warm reconnect. Isolated SSH regression checks the same PID and no drain.
+
+- Stable release approved 2026-11-30: v0.1.0. `worker-release.json` pins the
+  default Linux worker release tag, source tree and SHA-256 independently of
+  local HEAD. dev/nightly do not implicitly upgrade remote workers. Explicit
+  REMOTEPAD2_WORKER_ARCHIVE remains the opt-in for a development worker.
+  Cache stays source-tree keyed; promoting identical bytes preserves the remote
+  revision/PID/PTYS. Tag v* CI runs verification then promotes the checked
+  source-worker asset to a normal GitHub release. No runtime restarts on release.
