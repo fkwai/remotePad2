@@ -1,11 +1,11 @@
-import { channel } from './base';
+import { channel, localFetch } from './base';
 import { initializeWindow, startWindowSave } from './windows';
 import { menu } from './components/menu';
 import { Layout } from './components/layout';
-import { workspaceMenu } from './components/workspaces';
-import type { FileContent, SessionInfo } from '@remotepad2/protocol';
+import { workspaceMenu, versionMenu } from './components/workspaces';
+import type { FileContent, SessionInfo, SessionCreate } from '@remotepad2/protocol';
 import { api, button } from './api';
-import { workspaceKey } from './connection';
+import { workspaceKey, sshTarget } from './connection';
 import { connectionsButton } from './components/connections';
 import { CodexPanel } from './components/codex';
 import { TerminalPanel } from './components/terminal';
@@ -19,14 +19,14 @@ import './style.css';
 
 await initializeWindow();
 document.querySelector('#app')!.innerHTML = `
-<header><div id="version"></div><nav id="controls"></nav><div class="header-right"><div id="layout-menu"></div><div id="host"></div></div></header>
+<header><div class="header-left"><div id="version"></div><div id="channel"></div></div><nav id="controls"></nav><div class="header-right"><div id="layout-menu"></div><div id="host"></div></div></header>
 <main id="workbench"><aside id="files-index"></aside><div id="workspace"><section id="editor" class="panel">
 <div id="editor-panes"><div id="primary-editor" class="editor-pane"><div class="tabs" id="editor-tabs"></div><div id="editor-content" class="panel-content"></div></div><div id="editor-divider" role="separator" aria-label="Editor split width" hidden></div><div id="secondary-editor" class="editor-pane" hidden><div class="tabs" id="secondary-tabs"></div><div id="secondary-content" class="panel-content"></div></div></div></section>
 <section id="terminal" class="panel"><div class="tabs" id="terminal-tabs"></div><div id="terminal-content" class="panel-content"></div></section></div><aside id="sessions-index"></aside></main>
 <footer id="status" role="status">Ready</footer>`;
 const get = (id: string) => document.getElementById(id)!;
 const status = (message: string) => { get('status').textContent = message; };
-const terminals = new Map<string, { info: SessionInfo; panel: TerminalPanel | CodexPanel }>();
+const terminals = new Map<string, { info: SessionInfo; panel: TerminalPanel | CodexPanel; remoteUrl?:string }>();
 const editors = new Map<string, EditorPanel | FolderPanel>();
 let activeSession = '';
 let activeFile = '';
@@ -43,13 +43,24 @@ const visibility = panels.visible;
 const layout = () => panels.apply();
 panels.menu(get('layout-menu'));
 workspaceMenu(get('version'));
-const showMachine = connectionsButton(get('host'), status);
+versionMenu(get('channel'));
+const showMachine = connectionsButton(get('host'), status, (info,url) => {
+  if(url){const terminal=terminals.get(info.id);if(terminal){terminal.remoteUrl=url;renderTerminals();}}
+  else openSession(info);
+});
 function renderTerminals() {
   const tabs = [...terminals].map(([id, { info, panel }]) => {
     panel.element.hidden = id !== activeSession;
     const tab = document.createElement('div');
     tab.className = 'tab' + (id === activeSession ? ' active' : '');
-    tab.append(button(info.name + ' ' + id.slice(0, 6), () => openSession(info)), button('×', () => void closeSession(id), 'Close tab and end session'));
+    const closeLabel = 'Close tab and end session';
+    const close = button('×', () => void closeSession(id), closeLabel);
+    close.setAttribute('aria-label', closeLabel);
+    tab.append(button(info.name + (info.kind === 'ssh-connect' ? '' : ' ' + id.slice(0, 6)), () => openSession(info)));
+    const remoteUrl=terminals.get(id)?.remoteUrl;
+    if(remoteUrl){const link=document.createElement('a');link.href=remoteUrl;link.target='_blank';link.rel='noopener';link.textContent='↗';link.title='Open remote workspace';link.setAttribute('aria-label','Open remote workspace');tab.append(link);}
+    tab.append(close);
+    tab.oncontextmenu=event=>menu(event,[{label:'Open',action:()=>openSession(info)},...(info.kind!=='codex-app'?[{label:'Rename',action:()=>{void renameSession(info).catch(reason=>status(reason.message));}}]:[]),{label:info.kind==='codex-app'?'Detach':'Close session',action:()=>void closeSession(id)}]);
     return tab;
   });
   get('terminal-tabs').replaceChildren(...tabs, button('+', () => void createSession(), 'New shell'));
@@ -59,31 +70,49 @@ function openSession(info: SessionInfo) {
   activeSession = info.id;
   if (!terminals.has(info.id)) {
     const report = (message: string) => { if (activeSession === info.id) status(message); };
-    const panel = info.kind === 'codex-app' ? new CodexPanel(info.codexId!, report) : new TerminalPanel(info.id, report);
+    const panel = info.kind === 'codex-app' ? new CodexPanel(info.codexId!, report) : new TerminalPanel(info.id, report, info.kind==='ssh-connect');
     terminals.set(info.id, { info, panel });
     get('terminal-content').append(panel.element);
   }
   visibility.terminal = true;
-  localStorage.setItem(workspaceKey(channel ? 'session.' + channel : 'session'), info.id);
+  if (info.kind !== 'ssh-connect' || !sshTarget) localStorage.setItem(workspaceKey(channel ? 'session.' + channel : 'session'), info.id);
   renderTerminals();
   layout();
 }
 async function closeSession(id: string) {
   try {
-    if (terminals.get(id)?.info.kind !== 'codex-app') await api('/api/sessions/' + id, { method: 'DELETE' });
+    const kind=terminals.get(id)?.info.kind;
+    if(kind==='ssh-connect')await localFetch('/api/sessions/'+id,{method:'DELETE'});
+    else if(kind!=='codex-app')await api('/api/sessions/'+id,{method:'DELETE'});
     const terminal = terminals.get(id);
     terminal?.panel.dispose();
     terminal?.panel.element.remove();
     terminals.delete(id);
     sessionList = sessionList.filter((s) => s.id !== id);
     if (id === activeSession) activeSession = [...terminals.keys()].at(-1) || '';
-    localStorage.setItem(workspaceKey(channel ? 'session.' + channel : 'session'), activeSession);
+    const selected = terminals.get(activeSession)?.info;
+    if (selected?.kind !== 'ssh-connect' || !sshTarget) localStorage.setItem(workspaceKey(channel ? 'session.' + channel : 'session'), activeSession);
     renderTerminals();
   } catch (error) { status((error as Error).message); }
 }
+async function launchSession(options:SessionCreate={}) {
+  const info=await api<SessionInfo>('/api/sessions',{method:'POST',body:JSON.stringify(options)});
+  if(options.agent && options.agent!=='shell' && info.agent!==options.agent){
+    await api('/api/sessions/'+encodeURIComponent(info.id),{method:'DELETE'});
+    throw new Error('Update and restart the selected backend to launch agent sessions.');
+  }
+  await refresh();openSession(info);
+}
 async function createSession() {
-  try { const info = await api<SessionInfo>('/api/sessions', { method: 'POST' }); await refresh(); openSession(info); }
-  catch (error) { status((error as Error).message); }
+  try {await launchSession({cwd:localStorage.getItem(workspaceKey('directory'))||undefined});}
+  catch(error){status((error as Error).message);}
+}
+async function renameSession(info:SessionInfo){
+  const name=prompt('Session name',info.name);if(name===null)return;
+  const route='/api/sessions/'+encodeURIComponent(info.id);
+  const updated=info.kind==='ssh-connect'?await localFetch(route,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})}).then(async r=>{const value=await r.json();if(!r.ok)throw new Error(value.error);return value as SessionInfo;}):await api<SessionInfo>(route,{method:'PATCH',body:JSON.stringify({name})});
+  const terminal=terminals.get(info.id);if(terminal)terminal.info=updated;
+  sessionList=sessionList.map(row=>row.id===info.id?updated:row);renderTerminals();
 }
 function syncEditor(path: string, from: EditorPanel) {
   const state = from.snapshot();
@@ -177,24 +206,24 @@ function openFolder(directory: string) {
   layout();
 }
 const files = new FilesIndex((path) => void openFile(path), (path) => localStorage.setItem(workspaceKey('directory'), path), openFolder);
-const sessions = new SessionsIndex(openSession, () => void createSession(), async (codexId) => {
+const sessions = new SessionsIndex({open:openSession,createShell:()=>void createSession(),launch:launchSession,rename:renameSession,close:info=>closeSession(info.id),directory:()=>localStorage.getItem(workspaceKey('directory'))||'',resume:async (codexId) => {
   const info = await api<SessionInfo>('/api/sessions', { method: 'POST', body: JSON.stringify({ codexId }) });
   await refresh();
   openSession(info);
-}, (metadata) => {
+}, metadata:(metadata) => {
   for (const terminal of terminals.values()) {
     const info = metadata.find((session) => session.id === terminal.info.codexId);
-    if (info) terminal.info.name = info.title;
+    if (info && !terminal.info.renamed) terminal.info.name = info.title;
   }
   renderTerminals();
-});
+}});
 get('files-index').append(files.element);
 get('sessions-index').append(sessions.element);
 async function refresh() {
   const result = await api<{ sessions: SessionInfo[] }>('/api/sessions');
   sessionList = result.sessions;
   for (const [id, terminal] of terminals) {
-    if (terminal.info.kind === 'codex-app') continue;
+    if (terminal.info.kind === 'codex-app' || (terminal.info.kind === 'ssh-connect' && sshTarget)) continue;
     const info = sessionList.find((s) => s.id === id);
     if (info) terminal.info = info;
     else {
@@ -222,6 +251,7 @@ async function start() {
     const health = await api<{ hostname: string }>('/api/health');
     showMachine(health.hostname);
     await refresh();
+    if (terminals.get(activeSession)?.info.kind === 'ssh-connect') { layout(); return; }
     const savedId = localStorage.getItem(workspaceKey(channel ? 'session.' + channel : 'session'));
     if (savedId?.startsWith('app:')) {
       const info = await api<SessionInfo>('/api/sessions', { method: 'POST', body: JSON.stringify({ codexId: savedId.slice(4) }) });

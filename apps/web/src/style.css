@@ -154,7 +154,6 @@ footer { padding: 6px 16px; color: #a7afb6; font-size: 11px; border-top: 1px sol
 .layout-unused { background: #30343b; border-radius: 3px; opacity: .5; }
 .files-index { display: flex; flex-direction: column; overflow: hidden; }
 .files-index > h2, .files-index > .index-modes, .file-actions { flex-shrink: 0; }
-.files-index > div:nth-child(3) { max-height: 25%; overflow: auto; }
 .file-actions { display: flex; align-items: center; gap: 4px; padding: 4px 0; }
 .index .file-actions button { width: auto; display: inline-block; }
 .index .file-actions .popover button { display: block; width: 100%; }
@@ -194,3 +193,88 @@ footer { padding: 6px 16px; color: #a7afb6; font-size: 11px; border-top: 1px sol
 button.icon-button { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 5px; flex-shrink: 0; }
 #layout-menu .layout-popover > .icon-button { display: flex; width: 28px; margin-left: auto; }
 #host > button.remote-target { color: #a6d3b4; background: #7ee0c510; max-width: 35vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* File tools are independently docked; tree alone owns scrolling. */
+.files-index .file-actions { margin: 0; padding: 0 0 6px; gap: 2px; }
+.index .file-actions button.icon-button { display: inline-flex; width: 28px; height: 28px; padding: 5px; }
+.file-tools-spacer { flex: 1; }
+.files-index > .file-tool-panels { flex: 0 1 auto; min-height: 0; max-height: 45%; overflow-y: auto; }
+.file-search input { margin: 0 0 4px; padding: 6px 8px; font: inherit; }
+.file-search-results { max-height: 150px; overflow: auto; }
+.index .file-search-hit { padding: 5px 6px; }
+.file-search-hit span, .file-search-hit small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-search-hit small, .pins-empty, .file-search-results > small { color: #8b95a6; font-size: 10px; }
+.pin-section { border-top: 1px solid #2c3034; padding: 5px 0; }
+.pin-section h3 { font-size: 10px; color: #8b95a6; font-weight: 600; margin: 2px 6px; }
+.pins-empty { display: block; padding: 4px 6px; }
+.pin-section .pin-row > button:first-child { padding: 4px 6px; }
+.file-tree { margin: 0; padding: 0; border-top: 1px solid #2c3034; }
+.tree-branch { position: relative; }
+.file-tree .tree-parent { z-index: 110; border-radius: 0; }
+.tree-row { border-radius: 0; }
+.index .tree-row button.icon-button { width: 23px; height: 28px; min-width: 23px; padding: 5px; display: inline-flex; }
+.tree-chevron svg { width: 13px; height: 13px; }
+.tree-chevron.expanded svg { transform: rotate(90deg); }
+.tree-pin svg { width: 13px; height: 13px; }
+.tree-pin.pin-favorites.on svg { fill: #b5d9a52b; }
+.file-tree { isolation: isolate; }
+.file-actions { position: relative; z-index: 2; }
+.file-actions > .popover-host { position: static; }
+.file-actions .popover { left: 0; right: 0; width: auto; max-width: 100%; }
+.file-actions button[aria-label=Favorites][aria-pressed=true], .tree-pin.pin-favorites.on { color: #e6c07b; }
+.tree-pin.pin-favorites.on svg { fill: #e6c07b22; }
+.file-actions button[aria-label=Repos][aria-pressed=true], .tree-pin.pin-repos.on { color: #9bc2ee; }
+.header-left { display: flex; align-items: center; gap: 6px; }
+#channel > button { display: flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 6px; font-size: 11px; }
+#channel > button::after { content: '⌄'; color: #8e999f; }
+#channel .popover { left: -100px; width: 320px; }
+.ssh-manager { width: min(410px, calc(100vw - 32px)); }
+.ssh-heading > button.icon-button { width: 28px; }
+.ssh-heading { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 4px; font-size: 12px; font-weight: 600; }
+.ssh-local { border-bottom: 1px solid #353c42; padding-bottom: 10px; }
+.ssh-local h3 { color: #dee3e7; }
+.ssh-machines { max-height: 340px; overflow: auto; }
+.ssh-machine { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #2c3034; }
+.ssh-machine-info { flex: 1; min-width: 0; }
+.ssh-machine-info strong { display: block; overflow-wrap: anywhere; font-size: 12px; }
+.ssh-machine-info small { margin: 3px 0; font-size: 10px; }
+.ssh-state { display: block; margin-top: 4px; font-size: 10px; color: #8e999f; }
+.ssh-state::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 5px; }
+.ssh-state.connected { color: #8ad3b4; }
+.ssh-state.pending { color: #e3c57a; }
+.ssh-machine > button { flex-shrink: 0; }
+.ssh-empty { padding: 10px 0; color: #8e999f; font-size: 11px; }
+.ssh-config-row, .ssh-form-actions { display: flex; align-items: center; gap: 6px; }
+.ssh-config-row > button:first-child { flex: 1; }
+.ssh-manager .ssh-config-row > button, .ssh-manager .ssh-form-actions > button { width: auto; }
+.ssh-form-actions > button { flex: 1; text-align: center; }
+.ssh-config-row .pinned { color: #8ad3b4; }
+
+.tab > a { padding: 7px; color: #8ad3b4; text-decoration: none; }
+
+/* Keep action hit targets inside the scrollport, including overlay scrollbars. */
+.ssh-aliases, .ssh-machines { scrollbar-gutter: stable; overflow-x: hidden; padding-right: 12px; }
+.ssh-config-row > button:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.ssh-manager .ssh-config-row > button.icon-button { width: 28px; flex: 0 0 28px; }
+.ssh-manager .ssh-form-actions > button.icon-button { width: 28px; flex: 0 0 28px; }
+
+.session-heading { display: flex; align-items: center; gap: 3px; }
+.session-heading h2 { flex: 1; }
+.index .session-heading > button.icon-button { width: 28px; }
+.session-filters { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 5px; margin-bottom: 8px; }
+.session-filters select, .session-create select { min-width: 0; width: 100%; background: #202428; border: 1px solid #41494f; color: inherit; font: inherit; padding: 6px; }
+.session-create { border: 1px solid #41494f; border-radius: 5px; padding: 8px; margin-bottom: 10px; }
+.session-create label { display: block; color: #a7afb6; font-size: 11px; margin-bottom: 6px; }
+.session-create label > input, .session-create label > select { display: block; margin: 4px 0 0; }
+.session-create small { display: block; color: #8e999f; font-size: 10px; line-height: 1.5; }
+.session-create-actions { display: flex; gap: 5px; margin-top: 5px; }
+.index .session-create-actions > button { width: 28px; }
+.index .session-row { display: block; border: 1px solid transparent; border-radius: 5px; padding: 8px; margin: 3px 0; }
+.session-row.active { border-color: #436354; background: #7ee0c50a; }
+.session-title { display: block; font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agent-tag, .session-state { display: inline-block; margin-top: 5px; font-size: 10px; color: #8e999f; }
+.agent-tag { margin-right: 8px; color: #a8bfdc; }
+.session-details { display: flex; gap: 5px; margin-top: 4px; font-size: 10px; color: #8e999f; }
+.session-details > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-state.live { color: #8ad3b4; }
+.session-empty { color: #8e999f; font-size: 11px; padding: 6px; }
+.sessions-index .index-modes > .icon-button { width: 28px; margin-left: auto; }
