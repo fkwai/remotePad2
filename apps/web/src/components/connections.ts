@@ -7,7 +7,7 @@ import { popover } from './popover';
 
 type Machine = {id:string;name:string;command:string};
 type Hosts = {local:{hostname:string;user:string;platform:string;arch:string;homedir:string};hosts:string[];connected:string[];saved?:Machine[]};
-export function connectionsButton(host: HTMLElement, status: (message: string) => void, showConnection: (session: SessionInfo, url?: string) => void) {
+export function connectionsButton(host: HTMLElement, status: (message: string) => void, showConnection: (session: SessionInfo, url?: string) => void, reconnect?:()=>Promise<void>) {
   const toggle = popover(host, 'Computers', (current, close) => {
     current.classList.add('ssh-manager');
     let data:Hosts|undefined, busy='', disconnecting=false, signature='';
@@ -39,6 +39,7 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
       void save(input.value.trim(),name.value.trim()).then(()=>{input.value='';name.value='';add.open=false;}).catch(fail).finally(()=>{saveButton.disabled=false;});
     };
     const open=(command:string)=>{
+      if(command===sshTarget&&reconnect){close();void reconnect();return;}
       const url=new URL(location.href);url.searchParams.set('ssh',command);if(profile!=='default')url.searchParams.set('w',profile);
       const remote=window.open(url.href,'_blank');if(remote){remote.opener=null;close();}
     };
@@ -105,6 +106,7 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
       progress.textContent='Connecting to '+command+' · preparing remote backend…';status(progress.textContent);
       let terminal:SessionInfo|undefined;
       try {
+        if(command===sshTarget&&reconnect){await reconnect();close();return;}
         const response=await localFetch('/api/ssh/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host:command})});
         let state=await response.json() as SshProgress;
         if(!response.ok)throw new Error(state.error || 'SSH connection failed.');
