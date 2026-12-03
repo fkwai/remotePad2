@@ -1,0 +1,40 @@
+import type {SessionInfo,SshProgress} from '@remotepad2/protocol';
+import {localFetch} from './base';
+
+// Explicit recovery only: loading the page or a user action, never an idle poll.
+export class RemoteConnection {
+  private pending?:Promise<void>;
+  constructor(private target:string,private report:(message:string)=>void,private terminal:(session:SessionInfo)=>void){}
+  ensure():Promise<void>{
+    if(!this.target)return Promise.resolve();
+    if(this.pending)return this.pending;
+    this.pending=this.connect().finally(()=>{this.pending=undefined;});
+    return this.pending;
+  }
+  private async request(path:string,body?:object):Promise<SshProgress>{
+    const response=await localFetch(path,{...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(10000)});
+    const state=await response.json();if(!response.ok)throw new Error(state.error||'Could not contact the local SSH service.');return state;
+  }
+  private async connect(){
+    const route='/api/ssh/'+encodeURIComponent(this.target);
+    this.report('Checking SSH connection to '+this.target+'…');
+    let state=await this.request(route+'/status');
+    if(state.connected){
+      try{const response=await localFetch(route+'/proxy/health',{signal:AbortSignal.timeout(6000)});if(response.ok)return;}catch{}
+      // Drop only the broken forwarding, keeping the remote worker and PTYs.
+      await this.request('/api/ssh/disconnect',{host:this.target});
+    }
+    state=await this.request('/api/ssh/connect',{host:this.target});
+    if(state.terminal?.alive&&!state.connected)this.terminal(state.terminal);
+    const deadline=Date.now()+240000;
+    while(!state.connected){
+      if(state.phase==='Failed'||state.phase==='Disconnected')throw new Error(state.error||'SSH connection failed. See the connection terminal.');
+      if(Date.now()>deadline)throw new Error('SSH connection timed out. Retry Refresh workspace.');
+      const elapsed=Math.floor((Date.now()-(state.startedAt||Date.now()))/1000);
+      this.report('Connecting to '+this.target+' · '+(state.phase||'Preparing connection')+' · '+elapsed+'s');
+      await new Promise(resolve=>window.setTimeout(resolve,500));
+      state=await this.request(route+'/status');
+    }
+    this.report('Connected to '+this.target);
+  }
+}

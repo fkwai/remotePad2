@@ -4,8 +4,9 @@ import { menu } from './components/menu';
 import { Layout } from './components/layout';
 import { workspaceMenu, versionMenu } from './components/workspaces';
 import type { FileContent, SessionInfo, SessionCreate } from '@remotepad2/protocol';
-import { api, button } from './api';
+import { api, button, setWorkspaceReady } from './api';
 import { workspaceKey, sshTarget } from './connection';
+import { RemoteConnection } from './remote-connection';
 import { connectionsButton } from './components/connections';
 import { CodexPanel } from './components/codex';
 import { TerminalPanel } from './components/terminal';
@@ -42,12 +43,12 @@ const panels = new Layout(get);
 const visibility = panels.visible;
 const layout = () => panels.apply();
 panels.menu(get('layout-menu'));
-workspaceMenu(get('version'));
+workspaceMenu(get('version'),()=>void recoverWorkspace());
 versionMenu(get('channel'));
 const showMachine = connectionsButton(get('host'), status, (info,url) => {
   if(url){const terminal=terminals.get(info.id);if(terminal){terminal.remoteUrl=url;renderTerminals();}}
   else openSession(info);
-});
+},()=>recoverWorkspace());
 function renderTerminals() {
   const tabs = [...terminals].map(([id, { info, panel }]) => {
     panel.element.hidden = id !== activeSession;
@@ -205,7 +206,10 @@ function openFolder(directory: string) {
   renderEditors();
   layout();
 }
-const files = new FilesIndex((path) => void openFile(path), (path) => localStorage.setItem(workspaceKey('directory'), path), openFolder);
+let recovering:Promise<void>|undefined, initialized=false;
+const remote=new RemoteConnection(sshTarget,status,openSession);
+setWorkspaceReady(remote.ensure());
+const files = new FilesIndex((path) => void openFile(path), (path) => localStorage.setItem(workspaceKey('directory'), path), openFolder,()=>void recoverWorkspace());
 const sessions = new SessionsIndex({open:openSession,createShell:()=>void createSession(),launch:launchSession,rename:renameSession,close:info=>closeSession(info.id),directory:()=>localStorage.getItem(workspaceKey('directory'))||'',resume:async (codexId) => {
   const info = await api<SessionInfo>('/api/sessions', { method: 'POST', body: JSON.stringify({ codexId }) });
   await refresh();
@@ -235,12 +239,11 @@ async function refresh() {
   }
   renderTerminals();
 }
-async function start() {
+async function start(savedVisibility={...visibility}) {
   try {
     const savedTabs = JSON.parse(localStorage.getItem(workspaceKey('editor-tabs')) || '[]');
     const savedSecondary = localStorage.getItem(workspaceKey('secondary-file'));
     const savedActive = localStorage.getItem(workspaceKey('active-file'));
-    const savedVisibility = { ...visibility };
     for (const tab of Array.isArray(savedTabs) ? savedTabs : []) {
       if (typeof tab.folder === 'string') openFolder(tab.folder);
       else if (typeof tab.file === 'string') await openFile(tab.file);
@@ -251,7 +254,7 @@ async function start() {
     const health = await api<{ hostname: string }>('/api/health');
     showMachine(health.hostname);
     await refresh();
-    if (terminals.get(activeSession)?.info.kind === 'ssh-connect') { layout(); return; }
+    if (!sshTarget && terminals.get(activeSession)?.info.kind === 'ssh-connect') { layout(); return; }
     const savedId = localStorage.getItem(workspaceKey(channel ? 'session.' + channel : 'session'));
     if (savedId?.startsWith('app:')) {
       const info = await api<SessionInfo>('/api/sessions', { method: 'POST', body: JSON.stringify({ codexId: savedId.slice(4) }) });
@@ -263,11 +266,29 @@ async function start() {
     if (previous) openSession(previous);
     else await createSession();
     Object.assign(visibility, savedVisibility); layout();
-  } catch (error) { status((error as Error).message); }
+  } catch (error) { throw error; }
+}
+async function recoverWorkspace(){
+  if(recovering)return recovering;
+  const savedVisibility={...visibility};
+  const connection=remote.ensure();setWorkspaceReady(connection);
+  recovering=(async()=>{
+    await connection;
+    if(!initialized){await start(savedVisibility);initialized=true;}else{
+      const health=await api<{hostname:string}>('/api/health');showMachine(health.hostname);await refresh();
+      const savedId=localStorage.getItem(workspaceKey(channel?'session.'+channel:'session'));
+      const selected=sessionList.find(s=>s.id===savedId)||terminals.get(savedId||'')?.info;if(selected)openSession(selected);
+      for(const panel of [...editors.values(),...secondary.values()])if(panel instanceof FolderPanel)panel.refresh();
+      Object.assign(visibility,savedVisibility);layout();
+    }
+    await Promise.all([files.refresh(),sessions.refresh()]);
+    status(sshTarget?'Connected to '+sshTarget:'Workspace refreshed');
+  })().catch(error=>{status((error as Error).message);}).finally(()=>{recovering=undefined;});
+  return recovering;
 }
 window.addEventListener('beforeunload', (event) => {
   if ([...editors.values()].some((editor) => editor.dirty)) { event.preventDefault(); event.returnValue = ''; }
 });
-window.setInterval(() => { void refresh().catch(() => status('Backend unavailable')); }, 2500);
+window.setInterval(() => { if(!recovering)void refresh().catch(() => status(sshTarget?'SSH disconnected · Refresh workspace to reconnect':'Backend unavailable')); }, 2500);
 layout();
-void start().finally(startWindowSave);
+void recoverWorkspace().finally(startWindowSave);

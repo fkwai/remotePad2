@@ -68,6 +68,7 @@ test('SSH from a remote workspace executes in a local terminal and opens the sam
  await context.route(/\/dev\/api\/ssh\/(?:test-cloud|initial-cloud)\/proxy\//,async route=>{
    const url=new URL(route.request().url());const response=await route.fetch({url:url.origin+'/dev/api/'+url.pathname.split('/proxy/')[1]+url.search});await route.fulfill({response});
  });
+ await context.route('**/dev/api/ssh/initial-cloud/status',route=>route.fulfill({json:{connected:true}}));
  await page.goto('/dev/?w=remote-new-tab&ssh=initial-cloud');await expect(page.locator('.xterm')).toBeVisible();
  const original=page.url();const shell=await page.evaluate(()=>localStorage.getItem('rp2.initial-cloud.window.remote-new-tab.session.dev'));
  await page.locator('#host > button').click();await page.locator('#host summary').click();await page.getByRole('button',{name:'test-cloud',exact:true}).click();
@@ -84,4 +85,77 @@ test('SSH from a remote workspace executes in a local terminal and opens the sam
  await expect(page.locator('.terminal-body:not([hidden]) .xterm')).toBeVisible();
  expect(await page.evaluate(()=>localStorage.getItem('rp2.initial-cloud.window.remote-new-tab.session.dev'))).toBe(shell);expect(errors).toEqual([]);
  expect((await(await request.get('/dev/api/sessions')).json()).sessions.some((s:any)=>s.id===terminal.id)).toBe(false);
+});
+
+test('remote reload and current-window refresh reconnect in place and preserve shell and dirty buffers',async({page,context,request})=>{
+ const target='recover-cloud',id='recovery-window',file=path.join(fixtures,'restore.py');
+ await writeFile(file,'print("restored")\n');
+ const shell=await(await request.post('/dev/api/sessions')).json();
+ const setup={...(await(await request.post('/dev/api/sessions')).json()),kind:'ssh-connect',sshTarget:target,name:'SSH · '+target};
+ await request.put('/dev/api/windows/'+id,{data:{ssh:target,name:'Recovery workspace',state:{directory:fixtures,'editor-tabs':JSON.stringify([{file}]),'active-file':file,'session.dev':shell.id}}});
+ let connected=false,connects=0,completeAt=0,earlyRequests=0,createdShells=0;
+ await page.route('**/dev/api/ssh/hosts',route=>route.fulfill({json:{local:{hostname:'local-test',user:'test',platform:'test',arch:'test',homedir:fixtures},hosts:[],connected:connected?[target]:[]}}));
+ await page.route('**/dev/api/ssh/'+target+'/status',route=>{
+  if(completeAt&&Date.now()>=completeAt){connected=true;completeAt=0;}
+  return route.fulfill({json:{connected,phase:connected?'Connected':completeAt?'SSH login':'Disconnected',terminal:setup}});
+ });
+ await page.route('**/dev/api/ssh/connect',route=>{connects++;completeAt=Date.now()+700;return route.fulfill({json:{connected:false,terminal:setup}});});
+ await page.route('**/dev/api/ssh/disconnect',route=>{connected=false;return route.fulfill({json:{connected:false}});});
+ await page.route('**/dev/api/ssh/'+target+'/proxy/**',async route=>{
+  if(!connected){earlyRequests++;return route.fulfill({status:503,json:{error:'SSH disconnected'}});}
+  const url=new URL(route.request().url());const suffix=url.pathname.split('/proxy/')[1];
+  if(suffix==='sessions'&&route.request().method()==='POST')createdShells++;
+  const response=await route.fetch({url:url.origin+'/dev/api/'+suffix+url.search});await route.fulfill({response});
+ });
+ await page.routeWebSocket('**/dev/ws/ssh/'+target+'/terminal/**',ws=>{ws.send(JSON.stringify({type:'ready',session:shell,replay:'restored shell\r\n'}));});
+ const url='/dev/?w='+id+'&ssh='+target;
+ await page.goto(url);
+ await expect(page.getByRole('textbox',{name:'File content'})).toHaveValue('print("restored")\n');
+ await expect(page.locator('#terminal-tabs .tab.active')).toContainText(shell.id.slice(0,6));
+ expect(connects).toBe(1);expect(earlyRequests).toBe(0);expect(createdShells).toBe(0);
+ await page.getByRole('textbox',{name:'File content'}).fill('print("unsaved")\n');
+ connected=false;
+ await page.getByRole('button',{name:'RemotePad2',exact:true}).click();
+ await page.locator('.workspace-row.current').getByRole('button').first().click();
+ // A second recovery click joins the same in-flight handshake.
+ await page.getByRole('button',{name:'RemotePad2',exact:true}).click();
+ await page.getByRole('button',{name:'Refresh workspace',exact:true}).click();
+ await expect(page.locator('#terminal-tabs .tab.active')).toContainText(shell.id.slice(0,6));
+ await expect.poll(()=>connected).toBe(true);
+ await expect(page.locator('#sessions-index .error')).toBeEmpty();
+ expect(connects).toBe(2);expect(context.pages()).toHaveLength(1);await expect(page).toHaveURL(new RegExp('w='+id+'&ssh='+target));
+ await expect(page.getByRole('textbox',{name:'File content'})).toHaveValue('print("unsaved")\n');
+ // Explicit Disconnect stays disconnected until another deliberate recovery.
+ await page.locator('#host > button').click();
+ await page.getByRole('button',{name:'Disconnect',exact:true}).click();
+ await expect(page.locator('.connection-progress')).toContainText('Disconnected');await page.keyboard.press('Escape');
+ await expect(page.locator('#status')).toContainText('SSH disconnected',{timeout:6000});expect(connects).toBe(2);
+ await page.getByRole('button',{name:'Refresh tree',exact:true}).click();
+ await expect.poll(()=>connected).toBe(true);
+ await expect(page.locator('#sessions-index .error')).toBeEmpty();expect(connects).toBe(3);
+ await page.getByRole('textbox',{name:'File content'}).fill('print("restored")\n');
+ connected=false;await page.reload();
+ await expect(page.getByRole('textbox',{name:'File content'})).toHaveValue('print("restored")\n');
+ await expect(page.locator('#terminal-tabs .tab.active')).toContainText(shell.id.slice(0,6));
+ expect(connects).toBe(4);expect(createdShells).toBe(0);expect(context.pages()).toHaveLength(1);
+ expect((await(await request.get('/dev/api/sessions')).json()).sessions.find((s:any)=>s.id===shell.id)?.alive).toBe(true);
+});
+
+test('failed boot reconnect retains saved file tabs and can retry from the same window',async({page,request})=>{
+ const target='retry-cloud',id='retry-window',file=path.join(fixtures,'retry.R');
+ await writeFile(file,'x <- 42\n');const shell=await(await request.post('/dev/api/sessions')).json();
+ await request.put('/dev/api/windows/'+id,{data:{ssh:target,name:'Retry workspace',state:{directory:fixtures,'editor-tabs':JSON.stringify([{file}]),'active-file':file,'session.dev':shell.id}}});
+ let fail=true,connected=false,connects=0;
+ await page.route('**/dev/api/ssh/'+target+'/status',route=>route.fulfill({json:{connected,phase:connected?'Connected':'Disconnected'}}));
+ await page.route('**/dev/api/ssh/connect',route=>{connects++;if(fail)return route.fulfill({status:502,json:{error:'Test reconnect failed'}});connected=true;return route.fulfill({json:{connected:true}});});
+ await page.route('**/dev/api/ssh/'+target+'/proxy/**',async route=>{
+  expect(connected).toBe(true);const url=new URL(route.request().url());const response=await route.fetch({url:url.origin+'/dev/api/'+url.pathname.split('/proxy/')[1]+url.search});await route.fulfill({response});
+ });
+ await page.goto('/dev/?w='+id+'&ssh='+target);
+ await expect(page.locator('#status')).toContainText('Test reconnect failed');
+ expect(await page.evaluate(()=>localStorage.getItem('rp2.retry-cloud.window.retry-window.editor-tabs'))).toBe(JSON.stringify([{file}]));
+ fail=false;await page.getByRole('button',{name:'RemotePad2',exact:true}).click();await page.getByRole('button',{name:'Refresh workspace',exact:true}).click();
+ await expect(page.getByRole('textbox',{name:'File content'})).toHaveValue('x <- 42\n');
+ await expect(page.locator('#terminal-tabs .tab.active')).toContainText(shell.id.slice(0,6));expect(connects).toBe(2);
+ await expect(page.locator('#sessions-index .error')).toBeEmpty();
 });

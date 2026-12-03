@@ -244,3 +244,13 @@ Terminal-first web workbench, developed in this repository on dev.
   Cache stays source-tree keyed; promoting identical bytes preserves the remote
   revision/PID/PTYS. Tag v* CI runs verification then promotes the checked
   source-worker asset to a normal GitHub release. No runtime restarts on release.
+
+- Remote window recovery: reload first ensures its saved ?ssh= transport is
+  connected before file/session/restore requests. Left RemotePad2 menu's current
+  row and icon-only Refresh workspace recover in this window; its context menu
+  also offers Refresh workspace / reconnect. File-tree Refresh uses the same
+  single-flight recovery. Other window rows still open a separate window.
+  Matching-target Computers Open/Connect also recovers in place. Setup commands
+  stay in a real local terminal; recovery never opens a new browser tab or
+  reloads dirty editor buffers. SSH target, lane, ?w=, geometry and selected
+  remote shell survive. Idle polling never undoes an explicit Disconnect.

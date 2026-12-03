@@ -186,6 +186,9 @@ test('SSH progress and failure stay visible while aliases remain expanded', asyn
 
 test('SSH target stays in header after local-host discovery; layout/reset/refresh are icons', async ({page}) => {
   let unavailable = false;
+  await page.route('**/api/ssh/cloudKuai/status',route=>route.fulfill({json:{connected:true}}));
+  await page.route('**/api/ssh/disconnect',route=>route.fulfill({json:{connected:false}}));
+  await page.route('**/api/ssh/connect',route=>route.fulfill({status:502,json:{error:'SSH disconnected'}}));
   await page.route('**/api/ssh/cloudKuai/proxy/**', async route => {
     const url = new URL(route.request().url());
     const suffix = url.pathname.split('/proxy/')[1];
