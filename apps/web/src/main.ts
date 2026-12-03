@@ -277,7 +277,7 @@ async function recoverWorkspace(){
     if(!initialized){await start(savedVisibility);initialized=true;}else{
       const health=await api<{hostname:string}>('/api/health');showMachine(health.hostname);await refresh();
       const savedId=localStorage.getItem(workspaceKey(channel?'session.'+channel:'session'));
-      const selected=sessionList.find(s=>s.id===savedId);if(selected)openSession(selected);
+      const selected=sessionList.find(s=>s.id===savedId)||terminals.get(savedId||'')?.info;if(selected)openSession(selected);
       for(const panel of [...editors.values(),...secondary.values()])if(panel instanceof FolderPanel)panel.refresh();
       Object.assign(visibility,savedVisibility);layout();
     }
