@@ -67,16 +67,18 @@ function renderTerminals() {
   get('terminal-tabs').replaceChildren(...tabs, button('+', () => void createSession(), 'New shell'));
   sessions.render([...sessionList, ...[...terminals.values()].filter((t) => t.info.kind === 'codex-app').map((t) => t.info)], activeSession);
 }
-function openSession(info: SessionInfo) {
-  activeSession = info.id;
+function openSession(info: SessionInfo, activate = true) {
+  if(activate)activeSession = info.id;
   if (!terminals.has(info.id)) {
     const report = (message: string) => { if (activeSession === info.id) status(message); };
     const panel = info.kind === 'codex-app' ? new CodexPanel(info.codexId!, report) : new TerminalPanel(info.id, report, info.kind==='ssh-connect');
     terminals.set(info.id, { info, panel });
     get('terminal-content').append(panel.element);
   }
-  visibility.terminal = true;
-  if (info.kind !== 'ssh-connect' || !sshTarget) localStorage.setItem(workspaceKey(channel ? 'session.' + channel : 'session'), info.id);
+  if(activate){
+    visibility.terminal = true;
+    if (info.kind !== 'ssh-connect' || !sshTarget) localStorage.setItem(workspaceKey(channel ? 'session.' + channel : 'session'), info.id);
+  }
   renderTerminals();
   layout();
 }

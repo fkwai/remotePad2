@@ -138,6 +138,20 @@ test('remote reload and current-window refresh reconnect in place and preserve s
  await expect(page.getByRole('textbox',{name:'File content'})).toHaveValue('print("restored")\n');
  await expect(page.locator('#terminal-tabs .tab.active')).toContainText(shell.id.slice(0,6));
  expect(connects).toBe(4);expect(createdShells).toBe(0);expect(context.pages()).toHaveLength(1);
+ // Reloading a healthy transport restores its original setup PTY as a background tab.
+ await page.reload();await expect(page.getByRole('textbox',{name:'File content'})).toHaveValue('print("restored")\n');
+ await expect(page.locator('#terminal-tabs .tab').filter({hasText:'SSH · '+target})).toHaveCount(1);
+ await expect(page.locator('#terminal-tabs .tab.active')).toContainText(shell.id.slice(0,6));expect(connects).toBe(4);
+ await page.locator('#host > button').click();await page.getByRole('button',{name:'Show SSH terminal',exact:true}).click();
+ await expect(page.locator('#terminal-tabs .tab.active')).toContainText('SSH · '+target);
+ const setupView=page.locator('.terminal-body:not([hidden])');await setupView.locator('.xterm-helper-textarea').focus();
+ await page.keyboard.type("printf 'setup-%s\\n' original-pty");await page.keyboard.press('Enter');
+ await expect(setupView.locator('.xterm-screen')).toContainText('setup-original-pty');
+ // The selected remote shell remains saved, and the same setup terminal replays its output.
+ await page.reload();await expect(page.locator('#terminal-tabs .tab.active')).toContainText(shell.id.slice(0,6));
+ await page.locator('#host > button').click();await page.getByRole('button',{name:'Show SSH terminal',exact:true}).click();
+ await expect(page.locator('.terminal-body:not([hidden]) .xterm-screen')).toContainText('setup-original-pty');expect(connects).toBe(4);
+
  expect((await(await request.get('/dev/api/sessions')).json()).sessions.find((s:any)=>s.id===shell.id)?.alive).toBe(true);
 });
 

@@ -258,3 +258,11 @@ Terminal-first web workbench, developed in this repository on dev.
   stay in a real local terminal; recovery never opens a new browser tab or
   reloads dirty editor buffers. SSH target, lane, ?w=, geometry and selected
   remote shell survive. Idle polling never undoes an explicit Disconnect.
+
+- SSH connection terminals remain ordinary local PTYs with real command/output
+  replay. Opening an already-connected remote window restores its live setup
+  terminal tab in the background, retaining the selected remote shell and
+  layout. Active setup still shows/selects its terminal tab while connecting.
+  Computers menu's connected/current machine row has a terminal icon (Show SSH
+  terminal) to reveal that exact local PTY, including after browser reload; it
+  does not reconnect or start a replacement shell.

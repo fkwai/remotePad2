@@ -53,6 +53,17 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
       details.append(title,destination,state);
       const action=iconControl(button('',()=>connected?open(command):void connect(command)),connected?'Open':'Connect',connected?'open':'connect');action.title=(connected?'Open ':'Connect to ')+label;action.dataset.connect='';action.disabled=Boolean(busy);
       line.append(details,action);
+      if(connected||command===sshTarget){
+        const terminal=iconControl(button('',()=>{
+          error.textContent='';
+          void localFetch('/api/ssh/'+encodeURIComponent(command)+'/status').then(async response=>{
+            const state=await response.json() as SshProgress;
+            if(!response.ok||!state.terminal?.alive)throw new Error(state.error||'No live SSH connection terminal. Connect first.');
+            showConnection(state.terminal);close();
+          }).catch(fail);
+        }),'Show SSH terminal','terminal');
+        terminal.title='Show SSH terminal · '+label;line.append(terminal);
+      }
       if(connected){const disconnect=iconControl(button('',()=>void disconnectMachine(command)),'Disconnect','disconnect');disconnect.title='Disconnect '+label+' (keep remote shells)';disconnect.disabled=Boolean(busy);line.append(disconnect);}
 
       if(id){const remove=iconControl(button('',()=>{

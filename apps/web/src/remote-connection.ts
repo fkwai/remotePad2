@@ -4,7 +4,7 @@ import {localFetch} from './base';
 // Explicit recovery only: loading the page or a user action, never an idle poll.
 export class RemoteConnection {
   private pending?:Promise<void>;
-  constructor(private target:string,private report:(message:string)=>void,private terminal:(session:SessionInfo)=>void){}
+  constructor(private target:string,private report:(message:string)=>void,private terminal:(session:SessionInfo,activate:boolean)=>void){}
   ensure():Promise<void>{
     if(!this.target)return Promise.resolve();
     if(this.pending)return this.pending;
@@ -20,12 +20,14 @@ export class RemoteConnection {
     this.report('Checking SSH connection to '+this.target+'…');
     let state=await this.request(route+'/status');
     if(state.connected){
-      try{const response=await localFetch(route+'/proxy/health',{signal:AbortSignal.timeout(6000)});if(response.ok)return;}catch{}
+      let healthy=false;
+      try{healthy=(await localFetch(route+'/proxy/health',{signal:AbortSignal.timeout(6000)})).ok;}catch{}
+      if(healthy){if(state.terminal?.alive)this.terminal(state.terminal,false);return;}
       // Drop only the broken forwarding, keeping the remote worker and PTYs.
       await this.request('/api/ssh/disconnect',{host:this.target});
     }
     state=await this.request('/api/ssh/connect',{host:this.target});
-    if(state.terminal?.alive&&!state.connected)this.terminal(state.terminal);
+    if(state.terminal?.alive)this.terminal(state.terminal,!state.connected);
     const deadline=Date.now()+240000;
     while(!state.connected){
       if(state.phase==='Failed'||state.phase==='Disconnected')throw new Error(state.error||'SSH connection failed. See the connection terminal.');
