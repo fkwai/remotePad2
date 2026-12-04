@@ -2,12 +2,16 @@
 
 Terminal-first web workbench, developed in this repository on dev.
 
-## Development location (updated 2026-11-27)
+## Development location (updated 2026-12-04)
 
-- The user explicitly resumed development in this local conversation on
-  2026-11-27, overriding the earlier xtia-only handoff. Local feature work and
-  isolated tests are authorized again. Use a separate worktree, never restart
-  the running user install for development. xtia remains available for testing.
+- The user resumed local development on 2026-11-27 and requested a single
+  dev working tree on 2026-12-04. Use `/Users/kuaifang/git/remotePad2` on dev
+  for normal development. Do not create per-feature/per-task worktrees unless
+  explicitly requested. Tests still use isolated HOME, state and ports; never
+  restart the running user install for development. xtia remains available.
+- The main/nightly directories under `~/work/remotepad2-lanes` are managed
+  runtime installs, not additional development worktrees. Keep running ones
+  intact when cleaning development worktrees; do not stop their sessions.
 - Canonical repository: https://github.com/fkwai/remotePad2, branch **dev**.
   The older https://github.com/fkwai/remotePad is reference material; its final
   local SSH changes were preserved on its dev branch at a54d0db.
