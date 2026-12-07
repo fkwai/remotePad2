@@ -266,3 +266,11 @@ Terminal-first web workbench, developed in this repository on dev.
   Computers menu's connected/current machine row has a terminal icon (Show SSH
   terminal) to reveal that exact local PTY, including after browser reload; it
   does not reconnect or start a replacement shell.
+
+- macOS residency: `pnpm service install` installs user LaunchAgent
+  `cc.remotepad2.dev` (login startup + crash recovery), serving loopback 6020
+  and ensuring the single dev backend is running. Source stays in this checkout.
+  No Git pulls or file watchers run automatically. Frontend: `pnpm build` and
+  browser refresh. Backend: explicit `pnpm service restart-backend` (ends its
+  local PTYs); `pnpm service restart` restarts only the gateway and preserves
+  backend PTYs. Logs: ~/.remotepad2/run/service*.log.
