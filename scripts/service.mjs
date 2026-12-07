@@ -11,7 +11,12 @@ const logs=path.join(os.homedir(),'.remotepad2/run');
 const node=process.execPath;
 const command=process.argv[2]||'status';
 const loaded=async()=>{try{await run('launchctl',['print',job]);return true;}catch{return false;}};
-const unload=async()=>{if(await loaded())await run('launchctl',['bootout',job]);};
+const unload=async()=>{
+ if(!await loaded())return;
+ await run('launchctl',['bootout',job]);
+ for(let n=0;n<100;n++){if(!await loaded())return;await new Promise(r=>setTimeout(r,100));}
+ throw new Error('launchd has not finished unloading the service.');
+};
 const load=async()=>{if(!await loaded())await run('launchctl',['bootstrap',domain,plist]);};
 const xml=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 if(process.platform!=='darwin')throw new Error('This service uses macOS launchd.');
