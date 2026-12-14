@@ -27,6 +27,8 @@ export class SessionsIndex {
  private active='';
  private signature='';
  private resuming=new Set<string>();
+ private historyError='';
+ refresh(){return this.loadHistory();}
  constructor(private actions:SessionActions){
   this.element.className='index sessions-index';this.element.setAttribute('aria-label','Sessions Index');
   const heading=document.createElement('div');heading.className='session-heading';
@@ -64,8 +66,8 @@ export class SessionsIndex {
   void this.loadHistory();window.setInterval(()=>{if(!this.resuming.size)void this.loadHistory();},10000);
  }
  private async loadHistory(){
-  try{const {sessions}=await api<{sessions:CodexSession[]}>('/api/codex/sessions');this.history=sessions;this.actions.metadata?.(sessions);this.draw();}
-  catch(reason){this.error.textContent=(reason as Error).message;}
+  try{const {sessions}=await api<{sessions:CodexSession[]}>('/api/codex/sessions');this.history=sessions;if(this.error.textContent===this.historyError)this.error.textContent='';this.historyError='';this.actions.metadata?.(sessions);this.draw();}
+  catch(reason){this.historyError=(reason as Error).message;this.error.textContent=this.historyError;}
  }
  private draw(){
   const query=this.search.value.trim().toLowerCase(),provider=this.provider.value,state=this.state.value;

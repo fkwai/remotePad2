@@ -56,7 +56,7 @@ pnpm lanes start dev
 
 ## 开发
 
-先读 [AGENTS.md](../AGENTS.md)。当前用户已授权本地独立 worktree 继续开发，xtia 也可用于测试；不为了开发重启正在使用的程序。
+先读 [AGENTS.md](../AGENTS.md)。按 2026-12-04 的约定，本地统一在 `/Users/kuaifang/git/remotePad2` 的 dev 开发，不再为每项功能新建 worktree。测试继续隔离 HOME、状态和端口；xtia 也可用于测试，不为了开发重启正在使用的程序。
 
 构建/测试：`pnpm build`、`pnpm test`、`pnpm test:e2e`、`pnpm test:gateway`；Go worker 在 `apps/worker` 运行 `go test -race ./...`。CI 会额外验证 Go worker 的 SSH 接入和 Linux 两种架构。
 

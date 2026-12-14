@@ -204,3 +204,15 @@ port for all lane commands. Gateway checks: `pnpm test:gateway` (or
 ### Stable remote worker
 
 The default Linux worker is pinned by `worker-release.json` to a normal release tag, source tree and archive SHA-256. Frontend/local backend branches are independent of this pin. Update the pin deliberately after validating a new worker; dev/nightly changes alone must not replace remote sessions. Explicit `REMOTEPAD2_WORKER_ARCHIVE` overrides the pin for development. Promoting identical verified bytes preserves the remote revision and PTYs. Non-Linux and Codex App IPC targets retain the Node fallback.
+
+## macOS resident dev service
+
+Run `pnpm service install` in the single dev checkout once. The user LaunchAgent starts at login, keeps the gateway alive, and checks the dev backend every 15 seconds. It binds only to 127.0.0.1:6020. No automatic pulls, file watching or restarts on edits. Signing out/rebooting ends local sessions; logging in starts the service again.
+
+- Frontend edits: `pnpm build`, then refresh the browser.
+- Backend edits: `pnpm service restart-backend` explicitly restarts dev and ends its local terminals.
+- `pnpm service restart` restarts only the gateway, preserving backend terminals.
+- `pnpm service stop` stops the gateway/supervisor, leaving backend terminals alive; use `pnpm lanes stop dev` afterwards to end those too.
+- `pnpm service status` shows launchd state. Logs: `~/.remotepad2/run/service.log`, `service-error.log`, `dev.log`.
+
+The LaunchAgent references this checkout and the installed Node binary. Reinstall the service if either location changes. Existing main/nightly installs are not automatically started or stopped by this service.

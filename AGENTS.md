@@ -2,12 +2,16 @@
 
 Terminal-first web workbench, developed in this repository on dev.
 
-## Development location (updated 2026-11-27)
+## Development location (updated 2026-12-04)
 
-- The user explicitly resumed development in this local conversation on
-  2026-11-27, overriding the earlier xtia-only handoff. Local feature work and
-  isolated tests are authorized again. Use a separate worktree, never restart
-  the running user install for development. xtia remains available for testing.
+- The user resumed local development on 2026-11-27 and requested a single
+  dev working tree on 2026-12-04. Use `/Users/kuaifang/git/remotePad2` on dev
+  for normal development. Do not create per-feature/per-task worktrees unless
+  explicitly requested. Tests still use isolated HOME, state and ports; never
+  restart the running user install for development. xtia remains available.
+- The main/nightly directories under `~/work/remotepad2-lanes` are managed
+  runtime installs, not additional development worktrees. Keep running ones
+  intact when cleaning development worktrees; do not stop their sessions.
 - Canonical repository: https://github.com/fkwai/remotePad2, branch **dev**.
   The older https://github.com/fkwai/remotePad is reference material; its final
   local SSH changes were preserved on its dev branch at a54d0db.
@@ -244,3 +248,29 @@ Terminal-first web workbench, developed in this repository on dev.
   Cache stays source-tree keyed; promoting identical bytes preserves the remote
   revision/PID/PTYS. Tag v* CI runs verification then promotes the checked
   source-worker asset to a normal GitHub release. No runtime restarts on release.
+
+- Remote window recovery: reload first ensures its saved ?ssh= transport is
+  connected before file/session/restore requests. Left RemotePad2 menu's current
+  row and icon-only Refresh workspace recover in this window; its context menu
+  also offers Refresh workspace / reconnect. File-tree Refresh uses the same
+  single-flight recovery. Other window rows still open a separate window.
+  Matching-target Computers Open/Connect also recovers in place. Setup commands
+  stay in a real local terminal; recovery never opens a new browser tab or
+  reloads dirty editor buffers. SSH target, lane, ?w=, geometry and selected
+  remote shell survive. Idle polling never undoes an explicit Disconnect.
+
+- SSH connection terminals remain ordinary local PTYs with real command/output
+  replay. Opening an already-connected remote window restores its live setup
+  terminal tab in the background, retaining the selected remote shell and
+  layout. Active setup still shows/selects its terminal tab while connecting.
+  Computers menu's connected/current machine row has a terminal icon (Show SSH
+  terminal) to reveal that exact local PTY, including after browser reload; it
+  does not reconnect or start a replacement shell.
+
+- macOS residency: `pnpm service install` installs user LaunchAgent
+  `cc.remotepad2.dev` (login startup + crash recovery), serving loopback 6020
+  and ensuring the single dev backend is running. Source stays in this checkout.
+  No Git pulls or file watchers run automatically. Frontend: `pnpm build` and
+  browser refresh. Backend: explicit `pnpm service restart-backend` (ends its
+  local PTYs); `pnpm service restart` restarts only the gateway and preserves
+  backend PTYs. Logs: ~/.remotepad2/run/service*.log.

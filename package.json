@@ -16,7 +16,8 @@
     "lanes": "apps/server/node_modules/.bin/tsx apps/server/src/lane-cli.ts",
     "test": "apps/server/node_modules/.bin/tsx --test tests/*.test.ts",
     "test:e2e": "playwright test",
-    "test:gateway": "E2E_GATEWAY=1 playwright test"
+    "test:gateway": "E2E_GATEWAY=1 playwright test",
+    "service": "node scripts/service.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

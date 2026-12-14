@@ -27,7 +27,7 @@ export class FilesIndex {
   private navigation: Navigation = { favorites: [], repos: [] };
   private generation = 0;
   private rows = new Map<string, HTMLDivElement>();
-  constructor(private open: (path: string) => void, private report: (path: string) => void, private openFolder: (path: string) => void) {
+  constructor(private open: (path: string) => void, private report: (path: string) => void, private openFolder: (path: string) => void, private recover?:()=>void) {
     this.element.className = 'index files-index';
     this.element.setAttribute('aria-label', 'Files Index');
     const heading = document.createElement('h2');
@@ -45,7 +45,7 @@ export class FilesIndex {
       control.setAttribute('aria-pressed', String(this.sections[name])); actions.append(control);
     }
     const spacer = document.createElement('span'); spacer.className = 'file-tools-spacer'; actions.append(spacer);
-    actions.append(iconControl(button('', () => void this.load(this.root)), 'Refresh tree', 'refresh'));
+    actions.append(iconControl(button('', () => this.recover?this.recover():void this.load(this.root)), 'Refresh tree', 'refresh'));
     const address = document.createElement('div'); actions.append(address);
     const addressButton = popover(address, 'Go to path', (body, close) => {
       const form = document.createElement('form');
@@ -63,7 +63,7 @@ export class FilesIndex {
     hidden.setAttribute('aria-label', 'Show hidden files'); hidden.setAttribute('aria-pressed', String(this.showHidden));
     actions.append(hidden);
     this.tree.oncontextmenu = (event) => {
-      if (event.target === this.tree) menu(event, [{ label: 'Open folder in Explorer', action: () => this.openFolder(this.root) }, { label: 'Refresh', action: () => void this.load(this.root) }]);
+      if (event.target === this.tree) menu(event, [{ label: 'Open folder in Explorer', action: () => this.openFolder(this.root) }, { label: 'Refresh', action: () => this.recover?this.recover():void this.load(this.root) }]);
     };
     this.error.className = 'error';
     this.tree.className = 'file-tree';
@@ -82,6 +82,7 @@ export class FilesIndex {
     void this.refreshPins();
     void this.load(localStorage.getItem(workspaceKey('directory')) || undefined);
   }
+  async refresh(){await this.refreshPins();await this.load(this.root||localStorage.getItem(workspaceKey('directory'))||undefined);}
   private async refreshPins() {
     try { this.navigation = await api<Navigation>('/api/navigation'); this.renderPins(); this.renderTree(); }
     catch (error) { this.error.textContent = (error as Error).message; }
@@ -203,7 +204,7 @@ export class FilesIndex {
           { label: pinned.has(item.path) ? 'Remove from Favorites' : 'Add to Favorites', action: () => void this.pin('favorites', item.path, pinned.has(item.path)) },
           { label: repos.has(item.path) ? 'Remove from Repos' : 'Add to Repos', action: () => void this.pin('repos', item.path, repos.has(item.path)) },
         ] : []),
-        { label: 'Refresh', action: () => void this.load(this.root) },
+        { label: 'Refresh', action: () => this.recover?this.recover():void this.load(this.root) },
       ]); };
       // Keep both the row and name nodes mounted across expansion and pin updates.
       // Replacing them between clicks breaks native double-click counting.

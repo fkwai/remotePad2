@@ -44,7 +44,7 @@ pnpm lanes start main
 
 Open **http://127.0.0.1:6020/main/**. A running channel is left untouched by `start`.
 
-For frontend development, `pnpm dev` serves Vite at **6021** with the local backend at **6020**. Use an isolated checkout/runtime for development; leave existing user sessions running.
+For frontend development, `pnpm dev` serves Vite at **6021** with the local backend at **6020**. Use the single dev checkout with isolated test runtimes; leave existing user sessions running.
 
 ## Your agent sessions
 
@@ -118,7 +118,7 @@ go test -race ./...
 
 CI also tests the Go worker through an isolated SSH fixture and builds both Linux architectures. Tests use isolated HOME/session state; configure `E2E_PORT` and `E2E_WORK_ROOT` together when running browser suites in parallel.
 
-Read [AGENTS.md](AGENTS.md) for the product map and development rules. Development can run locally in an isolated worktree or on xtia; the earlier [xtia handoff](docs/XTIA_DEVELOPMENT.md) is retained as historical context.
+Read [AGENTS.md](AGENTS.md) for the product map and development rules. Local development uses the single dev checkout at `/Users/kuaifang/git/remotePad2`, with isolated HOME/state/ports for tests. xtia remains available for testing; the earlier [xtia handoff](docs/XTIA_DEVELOPMENT.md) is retained as historical context.
 
 ## Next
 
