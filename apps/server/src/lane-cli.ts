@@ -1,5 +1,5 @@
 import { channels, createGateway, type Channel } from './gateway.ts';
-import { laneStatuses, socketFor, startLane, stopLane, waitForLane } from './lanes.ts';
+import { cleanLane, laneStatuses, socketFor, startLane, stopLane, waitForLane } from './lanes.ts';
 const [command = 'status', name] = process.argv.slice(2);
 const port = Number(process.env.REMOTEPAD2_GATEWAY_PORT || 6020);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid gateway port.');
@@ -15,5 +15,6 @@ else {
   if (!channels.includes(name as Channel)) throw new Error('Choose main, dev or nightly.');
   if (command === 'start') { console.log(await startLane(name as Channel, port)); await waitForLane(name as Channel); console.log('Ready: http://127.0.0.1:' + port + '/' + name + '/'); }
   else if (command === 'stop') await stopLane(name as Channel, port);
-  else throw new Error('Usage: pnpm lanes start|stop main|dev|nightly, or pnpm lanes status');
+  else if (command === 'clean') { await cleanLane(name as Channel, port); console.log('Removed worktree for ' + name); }
+  else throw new Error('Usage: pnpm lanes start|stop|clean main|dev|nightly, or pnpm lanes status');
 }

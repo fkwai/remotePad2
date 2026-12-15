@@ -134,14 +134,13 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
             const finish=(next:SshProgress)=>{if(settled)return;settled=true;off();clearTimeout(tick);resolve(next);};
             const off=localChannel.on(event=>{if(event.type==='ssh.status'&&event.host===command)finish(event.status);});
             const tick=window.setTimeout(async()=>{
-              if(localChannel.isConnected){finish(state);return;}
               try{
                 const res=await localFetch('/api/ssh/'+encodeURIComponent(command)+'/status');
                 const next=await res.json();
                 if(!res.ok){settled=true;off();reject(new Error(next.error || 'Could not read SSH status.'));return;}
                 finish(next);
               }catch(err){settled=true;off();reject(err);}
-            },1000);
+            },750);
           });
         }
         const url=new URL(location.href);url.searchParams.set('ssh',command);if(profile!=='default')url.searchParams.set('w',profile);

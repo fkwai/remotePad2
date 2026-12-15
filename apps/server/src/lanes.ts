@@ -111,3 +111,11 @@ export async function stopLane(channel: Channel, port: number) {
   }
   await writeFile(metaFile(channel), JSON.stringify({ ...meta, phase: 'Stopped' }), { mode: 0o600 });
 }
+export async function cleanLane(channel: Channel, port: number) {
+  if (channel === 'dev') throw new Error('Refusing to remove the main dev checkout.');
+  if (await laneAlive(channel, port)) throw new Error(channel + ' is still running; stop it first with `pnpm lanes stop ' + channel + '`.');
+  const checkout = path.join(checkoutDir, channel);
+  await run('git', ['-C', repo, 'worktree', 'remove', '--force', checkout], { timeout: 15000 }).catch(() => {});
+  await run('git', ['-C', repo, 'worktree', 'prune'], { timeout: 15000 }).catch(() => {});
+  await unlink(metaFile(channel)).catch(() => {});
+}

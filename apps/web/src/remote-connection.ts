@@ -40,9 +40,8 @@ export class RemoteConnection {
         const finish=(next:SshProgress)=>{if(settled)return;settled=true;off();clearTimeout(tick);resolve(next);};
         const off=localChannel.on(event=>{if(event.type==='ssh.status'&&event.host===this.target)finish(event.status);});
         const tick=window.setTimeout(()=>{
-          if(localChannel.isConnected){finish(state);return;}
           void this.request(route+'/status').then(finish,err=>{settled=true;off();reject(err);});
-        },1000);
+        },750);
       });
     }
     this.report('Connected to '+this.target);
