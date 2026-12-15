@@ -17,7 +17,19 @@ export const xmlEscape = (value) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 
-export function renderInfoPlist({ repoPath, envPath, port = 6020, lane = 'dev', version = '0.1.0' }) {
+export function renderInfoPlist({
+  mode = 'repo',
+  repoPath = '',
+  githubRepo = 'fkwai/remotePad2',
+  releaseTag = 'dev-macos',
+  envPath,
+  port = 6020,
+  lane = 'dev',
+  version = '0.1.0',
+}) {
+  const repoKey = mode === 'repo' && repoPath
+    ? `\n  <key>RemotePadRepoPath</key><string>${xmlEscape(repoPath)}</string>`
+    : '';
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -30,7 +42,9 @@ export function renderInfoPlist({ repoPath, envPath, port = 6020, lane = 'dev', 
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
-  <key>RemotePadRepoPath</key><string>${xmlEscape(repoPath)}</string>
+  <key>RemotePadMode</key><string>${xmlEscape(mode)}</string>${repoKey}
+  <key>RemotePadGitHubRepo</key><string>${xmlEscape(githubRepo)}</string>
+  <key>RemotePadReleaseTag</key><string>${xmlEscape(releaseTag)}</string>
   <key>RemotePadPath</key><string>${xmlEscape(envPath)}</string>
   <key>RemotePadPort</key><string>${xmlEscape(String(port))}</string>
   <key>RemotePadLane</key><string>${xmlEscape(lane)}</string>

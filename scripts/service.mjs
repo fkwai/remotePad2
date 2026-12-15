@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {mkdir,writeFile,readFile} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-const run=promisify(execFile),root=fileURLToPath(new URL('../',import.meta.url));
+const run=promisify(execFile),root=process.env.REMOTEPAD2_APP_ROOT||fileURLToPath(new URL('../',import.meta.url));
 const label='cc.remotepad2.dev',domain='gui/'+process.getuid(),job=domain+'/'+label;
 const plist=path.join(os.homedir(),'Library/LaunchAgents',label+'.plist');
 const logs=path.join(os.homedir(),'.remotepad2/run');
@@ -39,12 +39,14 @@ else if(command==='stop'){await unload();console.log('Gateway stopped; existing 
 else if(command==='restart'){await unload();await load();}
 else if(command==='restart-backend'){
  await unload();
- await run(node,['--import','tsx','src/lane-cli.ts','stop','dev'],{cwd:path.join(root,'apps/server')});
- const meta=JSON.parse(await readFile(path.join(logs,'dev.json'),'utf8'));
- for(let n=0;n<100;n++){
-  let alive=true;try{process.kill(meta.pid,0);}catch{alive=false;}
-  if(!alive)break;if(n===99)throw new Error('Backend has not stopped; service left stopped.');
-  await new Promise(r=>setTimeout(r,100));
+ await run(node,['--import','tsx','src/lane-cli.ts','stop','dev'],{cwd:path.join(root,'apps/server')}).catch(()=>{});
+ let meta={};try{meta=JSON.parse(await readFile(path.join(logs,'dev.json'),'utf8'));}catch{}
+ if(meta.pid){
+  for(let n=0;n<100;n++){
+   let alive=true;try{process.kill(meta.pid,0);}catch{alive=false;}
+   if(!alive)break;if(n===99)throw new Error('Backend has not stopped; service left stopped.');
+   await new Promise(r=>setTimeout(r,100));
+  }
  }
  await load();console.log('Restart requested; local backend shells ended.');
 }else if(command==='status'){

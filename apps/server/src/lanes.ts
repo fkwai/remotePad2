@@ -22,8 +22,12 @@ export async function laneAlive(channel: Channel, port: number) {
 export async function laneStatuses(port: number) {
   return { lanes: await Promise.all(channels.map(async (name) => ({ name, ...await metadata(name), alive: await laneAlive(name, port), url: '/' + name + '/' }))) };
 }
+async function releaseInfo(dir: string): Promise<{ commit?: string; channel?: string } | undefined> {
+  try { return JSON.parse(await readFile(path.join(dir, 'release.json'), 'utf8')); } catch { return undefined; }
+}
 async function prepare(channel: Channel) {
   if (channel === 'dev') {
+    if (await releaseInfo(repo)) return repo;
     const branch = (await run('git', ['-C', repo, 'branch', '--show-current'])).stdout.trim();
     if (branch !== 'dev') throw new Error('Start dev from the dev checkout. The launcher never switches your working branch.');
     return repo;
@@ -57,11 +61,14 @@ export async function startLane(channel: Channel, port: number) {
     await set({ phase: 'Installing and building', cwd });
     const log = await open(path.join(runtimeDir, channel + '.log'), 'a', 0o600);
     try {
-      const command = (args: string[]) => new Promise<void>((resolve, reject) => {
-        const child = spawn('pnpm', args, { cwd, stdio: ['ignore', log.fd, log.fd], env: { ...process.env, REMOTEPAD2_WORKER_SOCKET: '', REMOTEPAD2_LOCAL_SOCKET: '' } });
-        child.on('error', reject); child.on('close', (code) => code === 0 ? resolve() : reject(new Error('pnpm ' + args.join(' ') + ' failed; see ' + runtimeDir + '/' + channel + '.log')));
-      });
-      await command(['install', '--frozen-lockfile']); await command(['build']);
+      const release = await releaseInfo(cwd);
+      if (!release) {
+        const command = (args: string[]) => new Promise<void>((resolve, reject) => {
+          const child = spawn('pnpm', args, { cwd, stdio: ['ignore', log.fd, log.fd], env: { ...process.env, REMOTEPAD2_WORKER_SOCKET: '', REMOTEPAD2_LOCAL_SOCKET: '' } });
+          child.on('error', reject); child.on('close', (code) => code === 0 ? resolve() : reject(new Error('pnpm ' + args.join(' ') + ' failed; see ' + runtimeDir + '/' + channel + '.log')));
+        });
+        await command(['install', '--frozen-lockfile']); await command(['build']);
+      }
       const previous = await metadata(channel);
       if (previous.pid) { try { process.kill(previous.pid, 0); throw new Error('A previous process still owns this lane; stop it explicitly.'); } catch (error: any) { if (error.code !== 'ESRCH') throw error; } }
       await unlink(socketFor(channel)).catch(() => {});
@@ -71,7 +78,7 @@ export async function startLane(channel: Channel, port: number) {
       });
       child.unref();
       child.on('error', () => {});
-      const commit = (await run('git', ['-C', cwd, 'rev-parse', '--short', 'HEAD'])).stdout.trim();
+      const commit = release?.commit || (await run('git', ['-C', cwd, 'rev-parse', '--short', 'HEAD'])).stdout.trim();
       await set({ pid: child.pid, cwd, commit, phase: 'Starting', started: Date.now() });
       for (let attempt = 0; attempt < 50; attempt++) {
         if (await laneAlive(channel, port)) { await set({ pid: child.pid, cwd, commit, phase: 'Running', started: Date.now() }); return; }

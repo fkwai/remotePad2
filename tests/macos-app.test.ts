@@ -22,4 +22,14 @@ test('macOS menu bar plist renderers escape XML and configure LSUIElement', () =
   assert.match(agent, /<key>Label<\/key><string>cc\.remotepad2\.menubar<\/string>/);
   assert.match(agent, /<key>RunAtLoad<\/key><true\/>/);
   assert.match(agent, /<key>KeepAlive<\/key><false\/>/);
+
+  const standalone = renderInfoPlist({
+    mode: 'standalone',
+    githubRepo: 'fkwai/remotePad2',
+    releaseTag: 'dev-macos',
+    envPath: '/opt/homebrew/bin:/usr/bin',
+  });
+  assert.match(standalone, /<key>RemotePadMode<\/key><string>standalone<\/string>/);
+  assert.doesNotMatch(standalone, /RemotePadRepoPath/);
+  assert.match(standalone, /<key>RemotePadReleaseTag<\/key><string>dev-macos<\/string>/);
 });
