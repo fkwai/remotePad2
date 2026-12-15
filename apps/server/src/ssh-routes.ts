@@ -10,7 +10,7 @@ import WebSocket, { type RawData } from 'ws';
 import { closeSsh as closeSshConnections, connectedHosts as connectedSshHosts, connectSsh, disconnectSsh, sshProgress, sshSocket as socketFor, parseSsh } from './ssh.ts';
 
 const workerPath = /^\/api\/(?:health|files|file|search|preview|sessions|codex|navigation)(?:\/|\?|$)/;
-const workerSocket = /^\/ws\/(?:terminal|codex)\/[^/?]+$/;
+const workerSocket = /^\/ws\/(?:(?:terminal|codex)\/[^/?]+|channel)$/;
 
 function localBrowser(req: FastifyRequest) {
   if (!(process.env.REMOTEPAD2_LOCAL_SOCKET && !req.ip) && !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip)) return false;

@@ -14,6 +14,9 @@ import { registerCodexApp } from './codex-app.ts';
 import { registerNavigation } from './navigation.ts';
 import { registerFiles } from './files.ts';
 import { registerTerminal } from './terminal.ts';
+import { EventBus } from './events.ts';
+import { codexSessions } from './codex.ts';
+import { connectedHosts, setSshEventPublisher } from './ssh.ts';
 
 const workerSocket = process.env.REMOTEPAD2_WORKER_SOCKET;
 const localSocket = process.env.REMOTEPAD2_LOCAL_SOCKET;
@@ -36,12 +39,21 @@ app.addHook('onRequest', async (request, reply) => {
 app.get('/api/preview-key', async () => ({ key: previewKey }));
 if (!workerSocket) { registerVersion(app); registerWindows(app); }
 app.get('/api/health', async () => ({ ok: true, hostname: os.hostname(), pid: process.pid, channel: process.env.REMOTEPAD2_CHANNEL || null }));
-const terminals = await registerTerminal(app);
+const events = new EventBus();
+const terminals = await registerTerminal(app, events);
 await registerCodexApp(app);
-await registerFiles(app);
+await registerFiles(app, events);
 registerSearch(app);
 await registerNavigation(app);
-if (!workerSocket) await registerSshRoutes(app,os.homedir(),terminals);
+if (!workerSocket) {
+  setSshEventPublisher((event) => events.publish(event));
+  await registerSshRoutes(app, os.homedir(), terminals);
+}
+events.register(app, {
+  sessions: () => terminals.list(),
+  history: () => codexSessions(),
+  ...(workerSocket ? {} : { connectedHosts }),
+});
 const web = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 if (!workerSocket && existsSync(path.join(web, 'index.html'))) await app.register(staticFiles, { root: web });
 if (workerSocket) {

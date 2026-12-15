@@ -1,5 +1,6 @@
 import type { SshProgress, SessionInfo } from '@remotepad2/protocol';
 import { localFetch } from '../base';
+import { localChannel } from '../channel';
 import { profile, sshTarget } from '../connection';
 import { button } from '../api';
 import { iconControl } from './icons';
@@ -128,9 +129,20 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
           if(!terminal)throw new Error('Restart this lane backend to enable the SSH terminal.');
           const elapsed=Math.floor((Date.now()-(state.startedAt||Date.now()))/1000);
           progress.textContent='Connecting to '+command+' · '+(state.phase || 'Preparing remote backend')+' · '+elapsed+'s';status(progress.textContent);
-          await new Promise(resolve=>window.setTimeout(resolve,750));
-          const response=await localFetch('/api/ssh/'+encodeURIComponent(command)+'/status');
-          state=await response.json();if(!response.ok)throw new Error(state.error || 'Could not read SSH status.');
+          state=await new Promise<SshProgress>((resolve,reject)=>{
+            let settled=false;
+            const finish=(next:SshProgress)=>{if(settled)return;settled=true;off();clearTimeout(tick);resolve(next);};
+            const off=localChannel.on(event=>{if(event.type==='ssh.status'&&event.host===command)finish(event.status);});
+            const tick=window.setTimeout(async()=>{
+              if(localChannel.isConnected){finish(state);return;}
+              try{
+                const res=await localFetch('/api/ssh/'+encodeURIComponent(command)+'/status');
+                const next=await res.json();
+                if(!res.ok){settled=true;off();reject(new Error(next.error || 'Could not read SSH status.'));return;}
+                finish(next);
+              }catch(err){settled=true;off();reject(err);}
+            },1000);
+          });
         }
         const url=new URL(location.href);url.searchParams.set('ssh',command);if(profile!=='default')url.searchParams.set('w',profile);
         if(data && !data.connected.includes(command))data.connected.push(command);
@@ -146,8 +158,10 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
       finally {busy='';render();}
     };
     void reload().catch(reason=>{info.textContent='Machine information unavailable';fail(reason);});
-    const poll=()=>{if(!current.isConnected)return;void reload().catch(fail).finally(()=>{if(current.isConnected)window.setTimeout(poll,3000);});};
-    window.setTimeout(poll,3000);
+    const unsubscribe=localChannel.on(event=>{
+      if(!current.isConnected){unsubscribe();return;}
+      if(event.type==='ssh.hosts'&&data){data.connected=event.connected;render();}
+    });
   });
   toggle.textContent=sshTarget || 'Local machine';toggle.title=sshTarget?'SSH: '+sshTarget:'Local machine';
   toggle.classList.toggle('remote-target',Boolean(sshTarget));

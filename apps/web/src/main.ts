@@ -14,7 +14,8 @@ import { FolderPanel } from './components/folder';
 import { isImage } from './components/render';
 import { EditorPanel } from './components/editor';
 import { FilesIndex } from './components/files';
-import { SessionsIndex } from './components/sessions';
+import { SessionsIndex, type SessionAttention } from './components/sessions';
+import { localChannel, workspaceChannel } from './channel';
 import '@xterm/xterm/css/xterm.css';
 import './style.css';
 
@@ -39,6 +40,14 @@ const secondary = new Map<string, EditorPanel | FolderPanel>();
 get('primary-editor').onpointerdown = () => { focusedPane = 'left'; };
 get('secondary-editor').onpointerdown = () => { focusedPane = 'right'; };
 let sessionList: SessionInfo[] = [];
+const attention = new Map<string, SessionAttention>();
+const baseTitle = sshTarget ? `${sshTarget} · RemotePad2` : 'RemotePad2';
+function updateTitle() {
+  let bells = 0, unreads = 0;
+  for (const state of attention.values()) { if (state.bell) bells++; else if (state.unread) unreads++; }
+  document.title = bells ? `● (${bells}) ${baseTitle}` : unreads ? `• (${unreads}) ${baseTitle}` : baseTitle;
+}
+document.title = baseTitle;
 const panels = new Layout(get);
 const visibility = panels.visible;
 const layout = () => panels.apply();
@@ -65,10 +74,10 @@ function renderTerminals() {
     return tab;
   });
   get('terminal-tabs').replaceChildren(...tabs, button('+', () => void createSession(), 'New shell'));
-  sessions.render([...sessionList, ...[...terminals.values()].filter((t) => t.info.kind === 'codex-app').map((t) => t.info)], activeSession);
+  sessions.render([...sessionList, ...[...terminals.values()].filter((t) => t.info.kind === 'codex-app').map((t) => t.info)], activeSession, attention);
 }
 function openSession(info: SessionInfo, activate = true) {
-  if(activate)activeSession = info.id;
+  if(activate){ activeSession = info.id; attention.delete(info.id); updateTitle(); }
   if (!terminals.has(info.id)) {
     const report = (message: string) => { if (activeSession === info.id) status(message); };
     const panel = info.kind === 'codex-app' ? new CodexPanel(info.codexId!, report) : new TerminalPanel(info.id, report, info.kind==='ssh-connect');
@@ -91,10 +100,12 @@ async function closeSession(id: string) {
     terminal?.panel.dispose();
     terminal?.panel.element.remove();
     terminals.delete(id);
+    attention.delete(id);
     sessionList = sessionList.filter((s) => s.id !== id);
     if (id === activeSession) activeSession = [...terminals.keys()].at(-1) || '';
     const selected = terminals.get(activeSession)?.info;
     if (selected?.kind !== 'ssh-connect' || !sshTarget) localStorage.setItem(workspaceKey(channel ? 'session.' + channel : 'session'), activeSession);
+    updateTitle();
     renderTerminals();
   } catch (error) { status((error as Error).message); }
 }
@@ -225,9 +236,8 @@ const sessions = new SessionsIndex({open:openSession,createShell:()=>void create
 }});
 get('files-index').append(files.element);
 get('sessions-index').append(sessions.element);
-async function refresh() {
-  const result = await api<{ sessions: SessionInfo[] }>('/api/sessions');
-  sessionList = result.sessions;
+function applySessions(next: SessionInfo[]) {
+  sessionList = next;
   for (const [id, terminal] of terminals) {
     if (terminal.info.kind === 'codex-app' || (terminal.info.kind === 'ssh-connect' && sshTarget)) continue;
     const info = sessionList.find((s) => s.id === id);
@@ -236,10 +246,16 @@ async function refresh() {
       terminal.panel.dispose();
       terminal.panel.element.remove();
       terminals.delete(id);
+      attention.delete(id);
       if (activeSession === id) activeSession = [...terminals.keys()].at(-1) || '';
     }
   }
+  updateTitle();
   renderTerminals();
+}
+async function refresh() {
+  const result = await api<{ sessions: SessionInfo[] }>('/api/sessions');
+  applySessions(result.sessions);
 }
 async function start(savedVisibility={...visibility}) {
   try {
@@ -284,13 +300,64 @@ async function recoverWorkspace(){
       Object.assign(visibility,savedVisibility);layout();
     }
     await Promise.all([files.refresh(),sessions.refresh()]);
+    workspaceChannel.start();
     status(sshTarget?'Connected to '+sshTarget:'Workspace refreshed');
   })().catch(error=>{status((error as Error).message);}).finally(()=>{recovering=undefined;});
   return recovering;
 }
+workspaceChannel.on((event) => {
+  if (event.type === 'sessions.snapshot') {
+    applySessions(event.sessions);
+  } else if (event.type === 'sessions.upsert') {
+    const index = sessionList.findIndex((s) => s.id === event.session.id);
+    if (index >= 0) sessionList[index] = event.session; else sessionList.push(event.session);
+    const terminal = terminals.get(event.session.id);
+    if (terminal) terminal.info = event.session;
+    renderTerminals();
+  } else if (event.type === 'sessions.removed') {
+    sessionList = sessionList.filter((s) => s.id !== event.id);
+    const terminal = terminals.get(event.id);
+    if (terminal && terminal.info.kind !== 'codex-app' && !(terminal.info.kind === 'ssh-connect' && sshTarget)) {
+      terminal.panel.dispose();
+      terminal.panel.element.remove();
+      terminals.delete(event.id);
+      if (activeSession === event.id) activeSession = [...terminals.keys()].at(-1) || '';
+    }
+    attention.delete(event.id);
+    updateTitle();
+    renderTerminals();
+  } else if (event.type === 'session.activity') {
+    const row = sessionList.find((s) => s.id === event.id);
+    if (row) { row.lastOutputAt = event.lastOutputAt; if (event.bell) row.bellAt = event.lastOutputAt; }
+    const terminal = terminals.get(event.id);
+    if (terminal) { terminal.info.lastOutputAt = event.lastOutputAt; if (event.bell) terminal.info.bellAt = event.lastOutputAt; }
+    if (event.id !== activeSession || document.hidden) {
+      const prev = attention.get(event.id);
+      attention.set(event.id, { unread: true, bell: Boolean(prev?.bell || event.bell) });
+      updateTitle();
+      renderTerminals();
+    }
+  } else if (event.type === 'history.updated') {
+    sessions.setHistory(event.sessions);
+  } else if (event.type === 'fs.changed') {
+    files.onFsChanged(event.directory);
+    window.dispatchEvent(new CustomEvent('fs-changed', { detail: event.directory }));
+  }
+});
+workspaceChannel.onState((connected) => {
+  if (!connected && initialized && !recovering) {
+    status(sshTarget ? 'SSH disconnected · Refresh workspace to reconnect' : 'Backend unavailable · reconnecting…');
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && activeSession && attention.delete(activeSession)) {
+    updateTitle();
+    renderTerminals();
+  }
+});
 window.addEventListener('beforeunload', (event) => {
   if ([...editors.values()].some((editor) => editor.dirty)) { event.preventDefault(); event.returnValue = ''; }
 });
-window.setInterval(() => { if(!recovering)void refresh().catch(() => status(sshTarget?'SSH disconnected · Refresh workspace to reconnect':'Backend unavailable')); }, 2500);
+localChannel.start();
 layout();
 void recoverWorkspace().finally(startWindowSave);

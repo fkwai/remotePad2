@@ -21,17 +21,19 @@ import (
 )
 
 type sessionInfo struct {
-	Agent     string `json:"agent,omitempty"`
-	Project   string `json:"project,omitempty"`
-	Machine   string `json:"machine,omitempty"`
-	CreatedAt int64  `json:"createdAt,omitempty"`
-	Renamed   bool   `json:"renamed,omitempty"`
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Cwd       string `json:"cwd"`
-	CodexID   string `json:"codexId,omitempty"`
-	Alive     bool   `json:"alive"`
-	ExitCode  *int   `json:"exitCode,omitempty"`
+	Agent        string `json:"agent,omitempty"`
+	Project      string `json:"project,omitempty"`
+	Machine      string `json:"machine,omitempty"`
+	CreatedAt    int64  `json:"createdAt,omitempty"`
+	LastOutputAt int64  `json:"lastOutputAt,omitempty"`
+	BellAt       int64  `json:"bellAt,omitempty"`
+	Renamed      bool   `json:"renamed,omitempty"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Cwd          string `json:"cwd"`
+	CodexID      string `json:"codexId,omitempty"`
+	Alive        bool   `json:"alive"`
+	ExitCode     *int   `json:"exitCode,omitempty"`
 }
 
 type terminalEvent struct {
@@ -50,6 +52,7 @@ type session struct {
 	pty     *os.File
 	process *os.Process
 	clients map[*websocket.Conn]chan terminalEvent
+	events  *eventHub
 	done    chan struct{}
 	stopped bool
 }
@@ -58,7 +61,24 @@ type terminals struct {
 	mu       sync.Mutex
 	running  sync.WaitGroup
 	sessions map[string]*session
+	events   *eventHub
 	closed   bool
+}
+
+func (t *terminals) list() []sessionInfo {
+	infos := []sessionInfo{}
+	t.mu.Lock()
+	for _, s := range t.sessions {
+		s.mu.Lock()
+		infos = append(infos, s.info)
+		s.mu.Unlock()
+	}
+	t.mu.Unlock()
+	return infos
+}
+
+func hasBell(data string) bool {
+	return strings.Contains(data, "\x07") || strings.Contains(data, "\x1b]9;") || strings.Contains(data, "\x1b]99;")
 }
 
 // The worker only accepts connections through its private Unix socket.
@@ -119,8 +139,10 @@ func (t *terminals) create(home string, codex codexSession, options sessionReque
 		return sessionInfo{}, err
 	}
 	s := &session{info: info, pty: master, process: cmd.Process,
-		clients: make(map[*websocket.Conn]chan terminalEvent), done: make(chan struct{})}
+		clients: make(map[*websocket.Conn]chan terminalEvent), events: t.events, done: make(chan struct{})}
 	t.sessions[info.ID] = s
+	infoCopy := info
+	t.events.publish(channelEvent{Type: "sessions.upsert", Session: &infoCopy})
 	t.running.Add(1)
 	go func() {
 		defer t.running.Done()
@@ -165,13 +187,16 @@ func (s *session) run(cmd *exec.Cmd) {
 	s.mu.Lock()
 	s.info.Alive = false
 	s.info.ExitCode = &code
+	infoCopy := s.info
 	s.broadcast(terminalEvent{Type: "exit", Code: &code})
 	s.mu.Unlock()
+	s.events.publish(channelEvent{Type: "sessions.upsert", Session: &infoCopy})
 }
 
 func (s *session) readOutput() {
 	reader := bufio.NewReaderSize(s.pty, 16384)
 	chunk := make([]byte, 0, 16388)
+	var lastActivitySent int64
 	for {
 		r, _, err := reader.ReadRune()
 		if err == nil {
@@ -182,7 +207,14 @@ func (s *session) readOutput() {
 		}
 		if len(chunk) > 0 {
 			data := string(chunk)
+			now := time.Now().UnixMilli()
+			bell := hasBell(data)
 			s.mu.Lock()
+			s.info.LastOutputAt = now
+			if bell {
+				s.info.BellAt = now
+			}
+			sessionID := s.info.ID
 			s.replay += data
 			if cutoff := len(s.replay) - 200000; cutoff > 0 {
 				for !utf8.RuneStart(s.replay[cutoff]) {
@@ -192,6 +224,10 @@ func (s *session) readOutput() {
 			}
 			s.broadcast(terminalEvent{Type: "output", Data: data})
 			s.mu.Unlock()
+			if bell || now-lastActivitySent >= 1000 {
+				lastActivitySent = now
+				s.events.publish(channelEvent{Type: "session.activity", ID: sessionID, LastOutputAt: now, Bell: bell})
+			}
 			chunk = chunk[:0]
 		}
 		if err != nil {
@@ -316,15 +352,7 @@ func (s *session) attach(conn *websocket.Conn) {
 func (w *worker) registerTerminals(mux *http.ServeMux) {
 	t := &w.terminals
 	mux.HandleFunc("GET /api/sessions", func(out http.ResponseWriter, _ *http.Request) {
-		infos := []sessionInfo{}
-		t.mu.Lock()
-		for _, s := range t.sessions {
-			s.mu.Lock()
-			infos = append(infos, s.info)
-			s.mu.Unlock()
-		}
-		t.mu.Unlock()
-		reply(out, 200, map[string]any{"sessions": infos})
+		reply(out, 200, map[string]any{"sessions": t.list()})
 	})
 	mux.HandleFunc("POST /api/sessions", func(out http.ResponseWriter, req *http.Request) {
 		var payload sessionRequest
@@ -369,6 +397,8 @@ func (w *worker) registerTerminals(mux *http.ServeMux) {
 		s.info.Renamed = true
 		info := s.info
 		s.mu.Unlock()
+		infoCopy := info
+		t.events.publish(channelEvent{Type: "sessions.upsert", Session: &infoCopy})
 		reply(out, 200, info)
 	})
 	mux.HandleFunc("DELETE /api/sessions/{id}", func(out http.ResponseWriter, req *http.Request) {
@@ -380,6 +410,9 @@ func (w *worker) registerTerminals(mux *http.ServeMux) {
 			delete(t.sessions, id)
 		}
 		t.mu.Unlock()
+		if s != nil {
+			t.events.publish(channelEvent{Type: "sessions.removed", ID: id})
+		}
 		reply(out, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /ws/terminal/{id}", func(out http.ResponseWriter, req *http.Request) {

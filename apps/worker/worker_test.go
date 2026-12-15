@@ -175,3 +175,54 @@ func TestTerminalLifecycle(t *testing.T) {
 		t.Fatal("deleted shell is still running")
 	}
 }
+
+func TestChannelAndCreateFile(t *testing.T) {
+	home := t.TempDir()
+	w := newWorker(home, "dev")
+	server := httptest.NewServer(w.routes())
+	defer server.Close()
+	defer w.events.close()
+	defer w.terminals.close()
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws/channel"
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+
+	var snap channelEvent
+	if err := conn.ReadJSON(&snap); err != nil || snap.Type != "sessions.snapshot" {
+		t.Fatalf("snapshot: %+v, %v", snap, err)
+	}
+
+	payload, _ := json.Marshal(map[string]string{"directory": home, "name": "created.txt", "kind": "file"})
+	resp, err := http.Post(server.URL+"/api/files", "application/json", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 201 {
+		t.Fatalf("create file status: %d", resp.StatusCode)
+	}
+	dup, err := http.Post(server.URL+"/api/files", "application/json", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dup.Body.Close()
+	if dup.StatusCode != 409 {
+		t.Fatalf("duplicate file status: %d", dup.StatusCode)
+	}
+
+	gotFs := false
+	for !gotFs {
+		var ev channelEvent
+		if err := conn.ReadJSON(&ev); err != nil {
+			t.Fatalf("read fs.changed: %v", err)
+		}
+		if ev.Type == "fs.changed" && ev.Directory == home {
+			gotFs = true
+		}
+	}
+}

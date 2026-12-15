@@ -270,6 +270,9 @@ button.icon-button { display: inline-flex; align-items: center; justify-content:
 .index .session-create-actions > button { width: 28px; }
 .index .session-row { display: block; border: 1px solid transparent; border-radius: 5px; padding: 8px; margin: 3px 0; }
 .session-row.active { border-color: #436354; background: #7ee0c50a; }
+.session-row.unread .session-title { color: #a6d3b4; }
+.session-row.bell { border-color: #c99b49; background: #e6c07b14; }
+.session-row.bell .session-title { color: #e6c07b; }
 .session-title { display: block; font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .agent-tag, .session-state { display: inline-block; margin-top: 5px; font-size: 10px; color: #8e999f; }
 .agent-tag { margin-right: 8px; color: #a8bfdc; }

@@ -1,5 +1,6 @@
 import type {SessionInfo,SshProgress} from '@remotepad2/protocol';
 import {localFetch} from './base';
+import {localChannel} from './channel';
 
 // Explicit recovery only: loading the page or a user action, never an idle poll.
 export class RemoteConnection {
@@ -34,8 +35,15 @@ export class RemoteConnection {
       if(Date.now()>deadline)throw new Error('SSH connection timed out. Retry Refresh workspace.');
       const elapsed=Math.floor((Date.now()-(state.startedAt||Date.now()))/1000);
       this.report('Connecting to '+this.target+' · '+(state.phase||'Preparing connection')+' · '+elapsed+'s');
-      await new Promise(resolve=>window.setTimeout(resolve,500));
-      state=await this.request(route+'/status');
+      state=await new Promise<SshProgress>((resolve,reject)=>{
+        let settled=false;
+        const finish=(next:SshProgress)=>{if(settled)return;settled=true;off();clearTimeout(tick);resolve(next);};
+        const off=localChannel.on(event=>{if(event.type==='ssh.status'&&event.host===this.target)finish(event.status);});
+        const tick=window.setTimeout(()=>{
+          if(localChannel.isConnected){finish(state);return;}
+          void this.request(route+'/status').then(finish,err=>{settled=true;off();reject(err);});
+        },1000);
+      });
     }
     this.report('Connected to '+this.target);
   }

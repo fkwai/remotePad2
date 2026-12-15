@@ -56,11 +56,15 @@ Terminal-first web workbench, developed in this repository on dev.
   in the scrolled subtree stick consecutively at 28px intervals, independent of
   selection. Nested .tree-branch containers bound stickiness to each subtree;
   there is no top padding/margin gap or sticky bleed into sibling branches.
-- File tools are icon-only Search / Favorites / Repos, followed by Refresh,
-  Go to path and hidden-files. The first three toggle independent docked
-  sections (all enabled initially), persisted per window as sidebar-panels.
-  Favorites/Repos are no longer mutually exclusive tabs. SVG icons share one
-  stroke style; directory pin toggles remain independent.
+- File tools are icon-only Search / Favorites / Repos, followed by New file,
+  New folder, Refresh, Go to path and hidden-files. The first three toggle
+  independent docked sections (all enabled initially), persisted per window as
+  sidebar-panels. Favorites/Repos are no longer mutually exclusive tabs. SVG
+  icons share one stroke style; directory pin toggles remain independent.
+  POST /api/files (local Node and Linux Go worker) creates new files or folders
+  atomically (409 on conflict) and pushes fs.changed over /ws/channel. New file
+  and New folder are available in Files Index and Folder Explorer toolbars and
+  context menus; creating a file opens it in the Editor immediately.
 - Filename search: /api/search (local or SSH) returns bounded nested file/dir
   matches, respecting hidden files and skipping dependency/cache directories.
   Search input debounces requests and cancels stale responses; it never delays
@@ -75,6 +79,13 @@ Terminal-first web workbench, developed in this repository on dev.
   open on double-click / right-click Open / Enter; Icons/Details toggle the
   listing with file size and modification time. Folder tabs have a Refresh menu.
 - Terminal readiness/reconnection never steals focus from file/editor inputs.
+- Event channel (/ws/channel, proxied via /ws/ssh/:host/channel for remote
+  targets): replaces periodic frontend polling with push events for session
+  snapshots/upserts/removals, throttled PTY output activity and BEL/OSC 9/99
+  attention notifications (highlighted in Sessions Index and browser tab title),
+  Codex history updates (fs.watch), SSH status/host changes, and fs.changed
+  directory refreshes. Window snapshots save on debounced UI mutations and
+  pagehide instead of a 1-second poll.
 - Binary previews allow 32 MB; the editable UTF-8 limit remains 2 MB.
 - Backend PTYs survive browser closure and reconnect via stable session IDs.
   Closing a Terminal tab explicitly deletes that session and ends its process.

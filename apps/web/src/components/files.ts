@@ -45,7 +45,11 @@ export class FilesIndex {
       control.setAttribute('aria-pressed', String(this.sections[name])); actions.append(control);
     }
     const spacer = document.createElement('span'); spacer.className = 'file-tools-spacer'; actions.append(spacer);
-    actions.append(iconControl(button('', () => this.recover?this.recover():void this.load(this.root)), 'Refresh tree', 'refresh'));
+    actions.append(
+      iconControl(button('', () => void this.createEntry('file')), 'New file', 'new-file'),
+      iconControl(button('', () => void this.createEntry('directory')), 'New folder', 'new-folder'),
+      iconControl(button('', () => this.recover?this.recover():void this.load(this.root)), 'Refresh tree', 'refresh'),
+    );
     const address = document.createElement('div'); actions.append(address);
     const addressButton = popover(address, 'Go to path', (body, close) => {
       const form = document.createElement('form');
@@ -63,7 +67,12 @@ export class FilesIndex {
     hidden.setAttribute('aria-label', 'Show hidden files'); hidden.setAttribute('aria-pressed', String(this.showHidden));
     actions.append(hidden);
     this.tree.oncontextmenu = (event) => {
-      if (event.target === this.tree) menu(event, [{ label: 'Open folder in Explorer', action: () => this.openFolder(this.root) }, { label: 'Refresh', action: () => this.recover?this.recover():void this.load(this.root) }]);
+      if (event.target === this.tree) menu(event, [
+        { label: 'New file…', action: () => void this.createEntry('file', this.root) },
+        { label: 'New folder…', action: () => void this.createEntry('directory', this.root) },
+        { label: 'Open folder in Explorer', action: () => this.openFolder(this.root) },
+        { label: 'Refresh', action: () => this.recover?this.recover():void this.load(this.root) },
+      ]);
     };
     this.error.className = 'error';
     this.tree.className = 'file-tree';
@@ -83,6 +92,38 @@ export class FilesIndex {
     void this.load(localStorage.getItem(workspaceKey('directory')) || undefined);
   }
   async refresh(){await this.refreshPins();await this.load(this.root||localStorage.getItem(workspaceKey('directory'))||undefined);}
+  onFsChanged(directory: string) {
+    if (!this.listings.has(directory)) return;
+    void this.listing(directory).then((result) => {
+      this.listings.set(directory, result);
+      this.renderTree();
+    }).catch(() => {});
+  }
+  private targetDirectory() {
+    if (!this.selected) return this.root;
+    if (this.listings.has(this.selected) || this.expanded.has(this.selected)) return this.selected;
+    for (const listing of this.listings.values()) {
+      const match = listing.entries.find((entry) => entry.path === this.selected);
+      if (match) return match.directory ? match.path : listing.path;
+    }
+    return this.root;
+  }
+  private async createEntry(kind: 'file' | 'directory', directory = this.targetDirectory()) {
+    if (!directory) return;
+    const raw = prompt(kind === 'directory' ? 'New folder name' : 'New file name');
+    const name = raw?.trim();
+    if (!name) return;
+    try {
+      const created = await api<FileEntry>('/api/files', { method: 'POST', body: JSON.stringify({ directory, name, kind }) });
+      this.error.textContent = '';
+      this.expanded.add(directory);
+      this.listings.set(directory, await this.listing(directory));
+      this.selected = created.path;
+      this.renderTree();
+      window.dispatchEvent(new CustomEvent('fs-changed', { detail: directory }));
+      if (!created.directory) this.open(created.path);
+    } catch (error) { this.error.textContent = (error as Error).message; }
+  }
   private async refreshPins() {
     try { this.navigation = await api<Navigation>('/api/navigation'); this.renderPins(); this.renderTree(); }
     catch (error) { this.error.textContent = (error as Error).message; }
@@ -200,6 +241,8 @@ export class FilesIndex {
       row.oncontextmenu = (event) => { this.selected = item.path; this.renderTree(); menu(event, [
         { label: item.directory ? 'Open in Explorer' : 'Open', hint: item.directory ? 'Dbl-click / Enter' : 'Enter', action: () => item.directory ? this.openFolder(item.path) : this.open(item.path) },
         ...(item.directory ? [
+          { label: 'New file…', action: () => void this.createEntry('file', item.path) },
+          { label: 'New folder…', action: () => void this.createEntry('directory', item.path) },
           { label: 'Browse as root', action: () => void this.load(item.path) },
           { label: pinned.has(item.path) ? 'Remove from Favorites' : 'Add to Favorites', action: () => void this.pin('favorites', item.path, pinned.has(item.path)) },
           { label: repos.has(item.path) ? 'Remove from Repos' : 'Add to Repos', action: () => void this.pin('repos', item.path, repos.has(item.path)) },

@@ -82,3 +82,27 @@ test('filename search finds nested matches, honors hidden filter and skips depen
     assert.equal((await app.inject('/api/search?q=')).statusCode,400);
   }finally{await app.close();await rm(root,{recursive:true,force:true});}
 });
+
+test('POST /api/files creates files and folders atomically and rejects invalid names or duplicates', async () => {
+  const root = await mkdtemp(path.join(tempRoot, 'rp2-create-'));
+  const app = Fastify();
+  try {
+    await registerFiles(app);
+    const createdFile = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: 'hello.txt', kind: 'file' } });
+    assert.equal(createdFile.statusCode, 201);
+    assert.deepEqual(createdFile.json(), { name: 'hello.txt', path: path.join(root, 'hello.txt'), directory: false });
+    const dupFile = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: 'hello.txt', kind: 'file' } });
+    assert.equal(dupFile.statusCode, 409);
+
+    const createdDir = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: 'sub', kind: 'directory' } });
+    assert.equal(createdDir.statusCode, 201);
+    assert.deepEqual(createdDir.json(), { name: 'sub', path: path.join(root, 'sub'), directory: true });
+    const dupDir = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: 'sub', kind: 'directory' } });
+    assert.equal(dupDir.statusCode, 409);
+
+    for (const bad of ['', '..', '.', 'a/b', 'a\\b']) {
+      const res = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: bad, kind: 'file' } });
+      assert.equal(res.statusCode, 400);
+    }
+  } finally { await app.close(); await rm(root, { recursive: true, force: true }); }
+});

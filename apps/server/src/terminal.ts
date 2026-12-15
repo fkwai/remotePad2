@@ -7,7 +7,10 @@ import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { appOwner } from './codex-app.ts';
 import { codexSessions } from './codex.ts';
+import type { EventBus } from './events.ts';
 import type { SessionInfo, SessionCreate, AgentKind, TerminalEvent } from '@remotepad2/protocol';
+
+const hasBell = (data: string) => data.includes('\x07') || data.includes('\x1b]9;') || data.includes('\x1b]99;');
 
 export interface Session {
   info: SessionInfo;
@@ -17,8 +20,9 @@ export interface Session {
 }
 export interface TerminalService {
   create(options?:{cwd?:string;name?:string;codexId?:string;kind?:SessionInfo['kind'];sshTarget?:string;agent?:AgentKind;project?:string;renamed?:boolean;executable?:string;args?:string[]}):Session;
+  list(): SessionInfo[];
 }
-export async function registerTerminal(app: FastifyInstance) {
+export async function registerTerminal(app: FastifyInstance, events?: EventBus) {
   const sessions = new Map<string, Session>();
   const send = (socket: WebSocket, event: TerminalEvent) => {
     if (socket.readyState !== 1) return;
@@ -49,13 +53,24 @@ export async function registerTerminal(app: FastifyInstance) {
       process, replay: '', clients: new Set(),
     };
     sessions.set(session.info.id, session);
+    events?.publish({ type: 'sessions.upsert', session: session.info });
+    let lastActivitySent = 0;
     process.onData((data) => {
       session.replay = (session.replay + data).slice(-200_000);
+      const now = Date.now();
+      session.info.lastOutputAt = now;
+      const bell = hasBell(data);
+      if (bell) session.info.bellAt = now;
+      if (bell || now - lastActivitySent >= 1000) {
+        lastActivitySent = now;
+        events?.publish({ type: 'session.activity', id: session.info.id, lastOutputAt: now, ...(bell ? { bell: true } : {}) });
+      }
       for (const client of session.clients) send(client, { type: 'output', data });
     });
     process.onExit(({ exitCode }) => {
       session.info.alive = false;
       session.info.exitCode = exitCode;
+      events?.publish({ type: 'sessions.upsert', session: session.info });
       for (const client of session.clients) send(client, { type: 'exit', code: exitCode });
     });
     return session;
@@ -80,7 +95,9 @@ export async function registerTerminal(app: FastifyInstance) {
     const name=req.body?.name;
     if(typeof name!=='string'||!name.trim()||name.length>160||/[\0\r\n]/.test(name))return reply.code(400).send({error:'Enter a session name (up to 160 characters).'});
     const session=sessions.get(req.params.id);if(!session)return reply.code(404).send({error:'Session unavailable.'});
-    session.info.name=name.trim();session.info.renamed=true;return session.info;
+    session.info.name=name.trim();session.info.renamed=true;
+    events?.publish({ type: 'sessions.upsert', session: session.info });
+    return session.info;
   });
   app.delete<{ Params: { id: string } }>('/api/sessions/:id', async (req) => {
     const session = sessions.get(req.params.id);
@@ -88,6 +105,7 @@ export async function registerTerminal(app: FastifyInstance) {
       if (session.info.alive) session.process.kill();
       for (const client of session.clients) client.close(1000, 'Session closed');
       sessions.delete(req.params.id);
+      events?.publish({ type: 'sessions.removed', id: req.params.id });
     }
     return { ok: true };
   });
@@ -112,5 +130,5 @@ export async function registerTerminal(app: FastifyInstance) {
     socket.on('close', () => session.clients.delete(socket));
     socket.on('error', () => socket.close());
   });
-  return {create} satisfies TerminalService;
+  return { create, list: () => [...sessions.values()].map((s) => s.info) } satisfies TerminalService;
 }

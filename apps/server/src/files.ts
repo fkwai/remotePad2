@@ -1,9 +1,11 @@
 import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { readdir, stat } from 'node:fs/promises';
+import { mkdir, open, readdir, stat } from 'node:fs/promises';
 import { createReadStream, readFileSync, realpathSync, statSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
+import type { FileCreate } from '@remotepad2/protocol';
+import type { EventBus } from './events.ts';
 
 const LIMIT = 2 * 1024 * 1024;
 const revision = (data: Buffer) => createHash('sha256').update(data).digest('hex');
@@ -14,7 +16,7 @@ function read(file: string) {
   if (bytes.includes(0)) throw new Error('Binary file cannot be edited as text.');
   return { path: file, content: new TextDecoder('utf-8', { fatal: true }).decode(bytes), revision: revision(bytes) };
 }
-export async function registerFiles(app: FastifyInstance) {
+export async function registerFiles(app: FastifyInstance, events?: EventBus) {
   app.get<{ Params: { key: string; '*': string } }>('/api/preview/:key/*', async (req, reply) => {
     try {
       const file = realpathSync('/' + req.params['*']);
@@ -51,6 +53,31 @@ export async function registerFiles(app: FastifyInstance) {
       })) : listing;
       return { path: directory, parent: path.dirname(directory), entries: detailed };
     } catch (error) { return reply.code(400).send({ error: String((error as Error).message) }); }
+  });
+  app.post<{ Body: FileCreate }>('/api/files', async (req, reply) => {
+    try {
+      const { directory: rawDir, name: rawName, kind } = req.body ?? ({} as FileCreate);
+      if (kind !== 'file' && kind !== 'directory') return reply.code(400).send({ error: 'Choose file or directory.' });
+      const name = typeof rawName === 'string' ? rawName.trim() : '';
+      if (!name || name === '.' || name === '..' || name.length > 255 || /[/\\\0\r\n]/.test(name)) {
+        return reply.code(400).send({ error: 'Enter a valid file or folder name.' });
+      }
+      const directory = path.resolve(typeof rawDir === 'string' && rawDir.trim() ? rawDir : os.homedir());
+      if (!(await stat(directory)).isDirectory()) return reply.code(400).send({ error: 'Choose a directory.' });
+      const target = path.join(directory, name);
+      if (kind === 'directory') {
+        await mkdir(target);
+      } else {
+        const handle = await open(target, 'wx', 0o644);
+        await handle.close();
+      }
+      events?.publish({ type: 'fs.changed', directory });
+      return reply.code(201).send({ name, path: target, directory: kind === 'directory' });
+    } catch (error) {
+      const err = error as NodeJS.ErrnoException;
+      if (err.code === 'EEXIST') return reply.code(409).send({ error: 'A file or folder with that name already exists.' });
+      return reply.code(400).send({ error: String(err.message) });
+    }
   });
   app.get<{ Querystring: { path: string } }>('/api/file', async (req, reply) => {
     try { return read(realpathSync(req.query.path)); }

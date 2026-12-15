@@ -30,13 +30,17 @@ export class FolderPanel {
     const icons = button('▦', () => { this.details = false; this.updateMode(); }, 'Icons'); icons.setAttribute('aria-label', 'Icons');
     const details = button('☷', () => { this.details = true; this.updateMode(); }, 'Details'); details.setAttribute('aria-label', 'Details');
     const up = button('↑', () => void this.load(this.current.split('/').slice(0, -1).join('/') || '/'), 'Parent directory');
+    const newFile = iconControl(button('', () => void this.createEntry('file')), 'New file', 'new-file');
+    const newFolder = iconControl(button('', () => void this.createEntry('directory')), 'New folder', 'new-folder');
     const refresh = iconControl(button('', () => this.refresh()), 'Refresh folder', 'refresh');
-    toolbar.append(up, this.address, icons, details, refresh);
-    for (const control of [up, icons, details, refresh]) control.type = 'button';
+    toolbar.append(up, this.address, newFile, newFolder, icons, details, refresh);
+    for (const control of [up, newFile, newFolder, icons, details, refresh]) control.type = 'button';
     this.listing.className = 'folder-items';
     this.listing.onclick = (event) => { if (event.target === this.listing) { this.selected.clear(); this.updateSelection(); } };
     this.listing.oncontextmenu = (event) => {
       if (event.target === this.listing) menu(event, [
+        { label: 'New file…', action: () => void this.createEntry('file') },
+        { label: 'New folder…', action: () => void this.createEntry('directory') },
         { label: 'Refresh', action: () => this.refresh() },
         { label: 'Add folder to Favorites', action: () => void this.pin('favorites', this.current) },
         { label: 'Add folder to Repos', action: () => void this.pin('repos', this.current) },
@@ -44,7 +48,21 @@ export class FolderPanel {
     };
     this.element.append(toolbar, this.listing);
     window.addEventListener('hidden-files-changed', () => { if (this.element.isConnected) this.refresh(); });
+    window.addEventListener('fs-changed', (event) => {
+      if (this.element.isConnected && (event as CustomEvent<string>).detail === this.current) this.refresh();
+    });
     void this.load(directory);
+  }
+  private async createEntry(kind: 'file' | 'directory', directory = this.current) {
+    const raw = prompt(kind === 'directory' ? 'New folder name' : 'New file name');
+    const name = raw?.trim();
+    if (!name) return;
+    try {
+      const created = await api<FileEntry>('/api/files', { method: 'POST', body: JSON.stringify({ directory, name, kind }) });
+      window.dispatchEvent(new CustomEvent('fs-changed', { detail: directory }));
+      if (directory === this.current) await this.load(this.current);
+      if (!created.directory) this.open(created.path);
+    } catch (error) { this.status((error as Error).message); }
   }
   private async pin(kind: 'favorites' | 'repos', path: string) {
     try {
@@ -102,6 +120,8 @@ export class FolderPanel {
           menu(event, [
             { label: 'Open', hint: 'Dbl-click / Enter', action: open },
             ...(entry.directory ? [
+              { label: 'New file…', action: () => void this.createEntry('file', entry.path) },
+              { label: 'New folder…', action: () => void this.createEntry('directory', entry.path) },
               { label: 'Add to Favorites', action: () => void this.pin('favorites', entry.path) },
               { label: 'Add to Repos', action: () => void this.pin('repos', entry.path) },
             ] : []),

@@ -7,6 +7,9 @@ export async function previewUrl(path: string) {
   previewKey ||= localFetch('/api/preview-key').then(async (response) => {
     if (!response.ok) throw new Error('Preview unavailable. Reload RemotePad.');
     return (await response.json()).key as string;
+  }).catch((error) => {
+    previewKey = undefined;
+    throw error;
   });
   return workspaceUrl('/api/preview/' + await previewKey + '/' + path.split('/').filter(Boolean).map(encodeURIComponent).join('/'));
 }

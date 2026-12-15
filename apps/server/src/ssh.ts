@@ -10,6 +10,7 @@ import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 import {sshDestination} from './ssh-hosts.ts';
 import type {Session,TerminalService} from './terminal.ts';
+import type {ChannelEvent} from '@remotepad2/protocol';
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const run=promisify(execFile);
 const common=['-T','-o','StrictHostKeyChecking=ask','-o','ConnectTimeout=10','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=3'];
@@ -19,7 +20,11 @@ const jobs=new Map<string,{session:Session;dir?:string;cancelled:boolean}>();
 const pending=new Map<string,Promise<void>>();
 const disconnects=new Map<string,Promise<void>>();
 const progress=new Map<string,{phase:string;startedAt:number;error?:string}>();
-function phase(input:string,value:string,error?:string){progress.set(input,{phase:value,startedAt:progress.get(input)?.startedAt||Date.now(),...(error?{error}:{})});}
+let publisher: ((event: ChannelEvent) => void) | undefined;
+export function setSshEventPublisher(fn?: (event: ChannelEvent) => void) { publisher = fn; }
+function emitStatus(input: string) { publisher?.({ type: 'ssh.status', host: input, status: { connected: connections.has(input), ...sshProgress(input) } }); }
+function emitHosts() { publisher?.({ type: 'ssh.hosts', connected: [...connections.keys()] }); }
+function phase(input:string,value:string,error?:string){progress.set(input,{phase:value,startedAt:progress.get(input)?.startedAt||Date.now(),...(error?{error}:{})});emitStatus(input);}
 export const sshProgress=(input:string)=>({...progress.get(input),terminal:jobs.get(input)?.session.info});
 export const sshSocket=(input:string)=>connections.get(input)?.socket;
 export const connectedHosts=()=>[...connections.keys()];
@@ -145,6 +150,7 @@ ${displayCommand(['tar','-cf',archive,'-C',root,...packageFiles])}
     fi
     printf '\\nREMOTEPAD2_UID=%s\\n' "$(id -u)"
 `;
+    // Keep Unix socket paths short under /tmp to stay within macOS's 104-byte sun_path limit.
     const tunnel=await mkdtemp('/tmp/rp2-ssh-');
     transport={input,dir:tunnel,socket:tunnel+'/api.sock',control:tunnel+'/control.sock'};
     const output=dir+'/bootstrap.out',result=dir+'/result',script=dir+'/connect.sh';
@@ -189,17 +195,17 @@ ${master} "${transport.socket}:/tmp/rp2-$uid-${runtime.channel}-$revision/api.so
       for(const line of complete){const match=line.match(/^REMOTEPAD2_PHASE=([^\r\n]+)/);if(match)phase(input,match[1]);}
     });
     job.session.process.write(displayCommand(['/bin/bash','-x',script])+'\r');
-    try {await waitCommand(result,job);} finally {watcher.dispose();}
+    try {await waitCommand(result,job);} finally {watcher.dispose(); if (job.dir) { const tempDir = job.dir; job.dir = undefined; void rm(tempDir, { recursive: true, force: true }); }}
     phase(input,'Waiting for tunnel health');
     const healthDeadline=Date.now()+30000;
     while(Date.now()<healthDeadline){
       if(job.cancelled)throw new Error('Connection cancelled.');
       if(await healthy(transport.socket)){
-        const ready=transport;connections.set(input,ready);phase(input,'Connected');
+        const ready=transport;connections.set(input,ready);phase(input,'Connected');emitHosts();
         let checking=false,failures=0;
         ready.monitor=setInterval(()=>{
           if(checking)return;checking=true;
-          void healthy(ready.socket).then(ok=>{failures=ok?0:failures+1;if(failures>=3 && connections.get(input)===ready){connections.delete(input);phase(input,'Disconnected');void stopTransport(ready);}}).finally(()=>{checking=false;});
+          void healthy(ready.socket).then(ok=>{failures=ok?0:failures+1;if(failures>=3 && connections.get(input)===ready){connections.delete(input);phase(input,'Disconnected');emitHosts();void stopTransport(ready);}}).finally(()=>{checking=false;});
         },15000);ready.monitor.unref();
         return;
       }
@@ -230,7 +236,7 @@ export function disconnectSsh(input:string){
     if(preparing && job){job.cancelled=true;if(job.session.info.alive)job.session.process.write('\x03');await preparing;}
     const transport=connections.get(input);
     try {
-      if(transport){await stopTransport(transport,true);if(connections.get(input)===transport)connections.delete(input);}
+      if(transport){await stopTransport(transport,true);if(connections.get(input)===transport){connections.delete(input);emitHosts();}}
       phase(input,'Disconnected');
     } catch(error){phase(input,'Connected',(error as Error).message);throw error;}
   })().finally(()=>disconnects.delete(input));
