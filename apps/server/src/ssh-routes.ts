@@ -7,7 +7,7 @@ import { request } from 'node:http';
 import { createConnection } from 'node:net';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import WebSocket, { type RawData } from 'ws';
-import { closeSsh as closeSshConnections, connectedHosts as connectedSshHosts, connectSsh, disconnectSsh, sshProgress, sshSocket as socketFor, parseSsh } from './ssh.ts';
+import { closeSsh as closeSshConnections, connectedHosts as connectedSshHosts, connectSsh, disconnectSsh, healthy, sshProgress, sshSocket as socketFor, parseSsh } from './ssh.ts';
 
 const workerPath = /^\/api\/(?:health|files|file|search|preview|sessions|codex|navigation)(?:\/|\?|$)/;
 const workerSocket = /^\/ws\/(?:(?:terminal|codex)\/[^/?]+|channel)$/;
@@ -63,6 +63,8 @@ export async function registerSshRoutes(app: FastifyInstance, home = os.homedir(
       try {
         parseSsh(host);
         if(!terminals)throw new Error('SSH terminal service unavailable.');
+        const existing = socketFor(host);
+        if (existing && !(await healthy(existing))) await disconnectSsh(host).catch(() => {});
         return connectSsh(host,terminals);
       } catch (err) {
         return reply.code(502).send({ error: err instanceof Error ? err.message : String(err) });
@@ -86,7 +88,7 @@ export async function registerSshRoutes(app: FastifyInstance, home = os.homedir(
       const body = req.body === undefined ? undefined : JSON.stringify(req.body);
       return new Promise<void>((resolve) => {
         const upstream = request({
-          socketPath, path, method: req.method,
+          socketPath, path, method: req.method, agent: false,
           headers: {
             ...(body === undefined ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }),
             ...(preview ? { 'x-remotepad2-preview-key': path.split('/')[3] } : {}),
@@ -100,8 +102,9 @@ export async function registerSshRoutes(app: FastifyInstance, home = os.homedir(
           reply.send(res);
           resolve();
         });
-        upstream.on('error', () => {
-          if (!reply.sent) reply.code(502).send({ error: 'SSH backend is unavailable.' });
+        upstream.on('error', (err: NodeJS.ErrnoException) => {
+          req.log.warn({ err, host: req.params.host, path }, 'SSH proxy request failed');
+          if (!reply.sent) reply.code(502).send({ error: `SSH backend is unavailable (${err.code || err.message}).` });
           resolve();
         });
         reply.raw.once('close', () => upstream.destroy());

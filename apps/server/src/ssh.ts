@@ -46,7 +46,7 @@ export function parseSsh(input: string): { options: string[]; host: string } {
 }
 export async function healthy(socketPath: string) {
   return new Promise<boolean>((resolve) => {
-    const req = request({ socketPath, path: '/api/health', timeout: 5000 }, (res) => { res.resume(); resolve(res.statusCode === 200); });
+    const req = request({ socketPath, path: '/api/health', agent: false, timeout: 5000 }, (res) => { res.resume(); resolve(res.statusCode === 200); });
     req.on('timeout', () => req.destroy()); req.on('error', () => resolve(false)); req.end();
   });
 }
