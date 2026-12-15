@@ -1,7 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, readdir, stat } from 'node:fs/promises';
+import { access, mkdir, open, readdir, stat } from 'node:fs/promises';
 import { createReadStream, readFileSync, realpathSync, statSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import type { FileCreate } from '@remotepad2/protocol';
@@ -44,14 +44,21 @@ export async function registerFiles(app: FastifyInstance, events?: EventBus) {
       const directory = path.resolve(req.query.path || os.homedir());
       if (!(await stat(directory)).isDirectory()) return reply.code(400).send({ error: 'Choose a directory.' });
       const entries = await readdir(directory, { withFileTypes: true });
-      const listing = entries
+      const hasGit = (dir: string) => access(path.join(dir, '.git')).then(() => true, () => false);
+      const sorted = entries
         .filter((e) => e.isDirectory() || e.isFile())
         .map((e) => ({ name: e.name, path: path.join(directory, e.name), directory: e.isDirectory() }))
         .sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
-      const detailed = req.query.details === '1' ? await Promise.all(listing.map(async (entry) => {
-        try { const info = await stat(entry.path); return { ...entry, size: info.size, modifiedAt: info.mtimeMs }; } catch { return entry; }
-      })) : listing;
-      return { path: directory, parent: path.dirname(directory), entries: detailed };
+      const [rootGit, listing] = await Promise.all([
+        hasGit(directory),
+        Promise.all(sorted.map(async (entry) => {
+          const git = entry.directory ? await hasGit(entry.path) : false;
+          const base = git ? { ...entry, git: true } : entry;
+          if (req.query.details !== '1') return base;
+          try { const info = await stat(entry.path); return { ...base, size: info.size, modifiedAt: info.mtimeMs }; } catch { return base; }
+        })),
+      ]);
+      return { path: directory, parent: path.dirname(directory), ...(rootGit ? { git: true } : {}), entries: listing };
     } catch (error) { return reply.code(400).send({ error: String((error as Error).message) }); }
   });
   app.post<{ Body: FileCreate }>('/api/files', async (req, reply) => {

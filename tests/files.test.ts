@@ -100,6 +100,13 @@ test('POST /api/files creates files and folders atomically and rejects invalid n
     const dupDir = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: 'sub', kind: 'directory' } });
     assert.equal(dupDir.statusCode, 409);
 
+    const gitDir = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: 'git-repo', kind: 'directory' } });
+    assert.equal(gitDir.statusCode, 201);
+    await app.inject({ method: 'POST', url: '/api/files', payload: { directory: path.join(root, 'git-repo'), name: '.git', kind: 'directory' } });
+    const listed = (await app.inject('/api/files?path=' + encodeURIComponent(root))).json();
+    assert.equal(listed.entries.find((e: any) => e.name === 'git-repo')?.git, true);
+    assert.equal(listed.entries.find((e: any) => e.name === 'sub')?.git, undefined);
+
     for (const bad of ['', '..', '.', 'a/b', 'a\\b']) {
       const res = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: bad, kind: 'file' } });
       assert.equal(res.statusCode, 400);

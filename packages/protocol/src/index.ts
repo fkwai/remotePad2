@@ -10,7 +10,7 @@ export type TerminalEvent =
   | { type: 'output'; data: string }
   | { type: 'exit'; code: number }
   | { type: 'error'; message: string };
-export interface FileEntry { name: string; path: string; directory: boolean; size?: number; modifiedAt?: number }
+export interface FileEntry { name: string; path: string; directory: boolean; git?: boolean; size?: number; modifiedAt?: number }
 export interface FileCreate { directory: string; name: string; kind: 'file' | 'directory' }
 export interface FileContent { path: string; content: string; revision: string }
 export interface CodexSession { id: string; title: string; cwd: string; updatedAt: number; project?: string }

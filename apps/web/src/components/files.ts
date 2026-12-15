@@ -1,11 +1,12 @@
 import type { FileEntry, Navigation } from '@remotepad2/protocol';
+import { copyText } from './highlight';
 import { iconControl } from './icons';
 import { popover } from './popover';
 import { workspaceKey } from '../connection';
 import { menu } from './menu';
 import { api, button } from '../api';
 
-interface Listing { path: string; parent: string; entries: FileEntry[] }
+interface Listing { path: string; parent: string; git?: boolean; entries: FileEntry[] }
 export class FilesIndex {
   readonly element = document.createElement('section');
   private showHidden = localStorage.getItem(workspaceKey('show-hidden')) === 'true';
@@ -45,11 +46,7 @@ export class FilesIndex {
       control.setAttribute('aria-pressed', String(this.sections[name])); actions.append(control);
     }
     const spacer = document.createElement('span'); spacer.className = 'file-tools-spacer'; actions.append(spacer);
-    actions.append(
-      iconControl(button('', () => void this.createEntry('file')), 'New file', 'new-file'),
-      iconControl(button('', () => void this.createEntry('directory')), 'New folder', 'new-folder'),
-      iconControl(button('', () => this.recover?this.recover():void this.load(this.root)), 'Refresh tree', 'refresh'),
-    );
+    actions.append(iconControl(button('', () => this.recover?this.recover():void this.load(this.root)), 'Refresh tree', 'refresh'));
     const address = document.createElement('div'); actions.append(address);
     const addressButton = popover(address, 'Go to path', (body, close) => {
       const form = document.createElement('form');
@@ -70,6 +67,7 @@ export class FilesIndex {
       if (event.target === this.tree) menu(event, [
         { label: 'New file…', action: () => void this.createEntry('file', this.root) },
         { label: 'New folder…', action: () => void this.createEntry('directory', this.root) },
+        { label: 'Copy full path', action: () => void copyText(this.root) },
         { label: 'Open folder in Explorer', action: () => this.openFolder(this.root) },
         { label: 'Refresh', action: () => this.recover?this.recover():void this.load(this.root) },
       ]);
@@ -164,6 +162,7 @@ export class FilesIndex {
         open.oncontextmenu = (event) => menu(event, [
           {label:'Open in Explorer',action:()=>this.openFolder(item.path)},
           {label:'Browse as root',action:()=>void this.load(item.path)},
+          {label:'Copy full path',action:()=>void copyText(item.path)},
           {label: kind === 'favorites' ? 'Remove from Favorites' : 'Remove from Repos',action:()=>void this.pin(kind,item.path,true)},
         ]);
         row.append(open, button('×', () => void this.pin(kind, item.path, true), 'Remove ' + item.name)); panel.append(row);
@@ -238,14 +237,15 @@ export class FilesIndex {
         } else { this.open(item.path); this.renderTree(); }
       };
       row.onkeydown = (event) => { if (event.target === row && event.key === 'Enter') { event.preventDefault(); item.directory ? this.openFolder(item.path) : this.open(item.path); } };
-      row.oncontextmenu = (event) => { this.selected = item.path; this.renderTree(); menu(event, [
+      row.oncontextmenu = (event) => { this.selected = item.path; this.renderTree(); const isGit = Boolean(item.git || repos.has(item.path)); menu(event, [
         { label: item.directory ? 'Open in Explorer' : 'Open', hint: item.directory ? 'Dbl-click / Enter' : 'Enter', action: () => item.directory ? this.openFolder(item.path) : this.open(item.path) },
+        { label: 'Copy full path', action: () => void copyText(item.path) },
         ...(item.directory ? [
           { label: 'New file…', action: () => void this.createEntry('file', item.path) },
           { label: 'New folder…', action: () => void this.createEntry('directory', item.path) },
           { label: 'Browse as root', action: () => void this.load(item.path) },
           { label: pinned.has(item.path) ? 'Remove from Favorites' : 'Add to Favorites', action: () => void this.pin('favorites', item.path, pinned.has(item.path)) },
-          { label: repos.has(item.path) ? 'Remove from Repos' : 'Add to Repos', action: () => void this.pin('repos', item.path, repos.has(item.path)) },
+          ...(isGit ? [{ label: repos.has(item.path) ? 'Remove from Repos' : 'Add to Repos', action: () => void this.pin('repos', item.path, repos.has(item.path)) }] : []),
         ] : []),
         { label: 'Refresh', action: () => this.recover?this.recover():void this.load(this.root) },
       ]); };
@@ -264,11 +264,13 @@ export class FilesIndex {
       chevron!.title = 'Expand or collapse folder';
       chevron!.onclick = (event) => { event.stopPropagation(); this.selected = item.path; if (event.detail !== 2) void this.toggle(item.path); };
       if (item.directory) row.setAttribute('aria-expanded', String(this.expanded.has(item.path)));
-      for (const [kind, label, on] of [
-        ['repos', 'Repo', repos.has(item.path)], ['favorites', 'Favorite', pinned.has(item.path)],
+      const canRepo = Boolean(item.git || repos.has(item.path));
+      for (const [kind, label, on, allowed] of [
+        ['repos', 'Repo', repos.has(item.path), canRepo], ['favorites', 'Favorite', pinned.has(item.path), true],
       ] as const) {
         if (!item.directory) continue;
         let control = row.querySelector<HTMLButtonElement>('.pin-' + kind);
+        if (!allowed) { control?.remove(); continue; }
         if (!control) { control = iconControl(button('', () => {}), label, kind === 'favorites' ? 'favorite' : 'repo'); control.classList.add('tree-pin', 'pin-' + kind); row.append(control); }
         control.classList.toggle('on', on);
         control.title = (on ? 'Remove from ' : 'Add to ') + label;
@@ -291,7 +293,7 @@ export class FilesIndex {
       reconcile(branch.children, children);
       return branch.element;
     };
-    nodes.push(append({ name: this.root.split('/').pop() || '/', path: this.root, directory: true }, 0));
+    nodes.push(append({ name: this.root.split('/').pop() || '/', path: this.root, directory: true, git: root.git }, 0));
     reconcile(this.tree, nodes);
   }
 }

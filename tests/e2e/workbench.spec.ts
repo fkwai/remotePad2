@@ -72,6 +72,9 @@ test('Explorer supports context Open, multi-selection, Details and folder refres
   await page.getByRole('menuitem', { name: /Open in Explorer/ }).click();
   await expect(page.getByRole('textbox', { name: 'Explorer directory' }).filter({ visible: true })).toHaveValue(repo);
   await page.locator('.folder-body:not([hidden]) .folder-item').filter({ hasText: 'note.py' }).dblclick();
+  await expect(page.locator('.editor-body:not([hidden]) .editor-path-text')).toHaveText(path.join(repo, 'note.py'));
+  await expect(page.locator('.editor-body:not([hidden]) .code-view')).toContainText('print');
+  await page.locator('.editor-body:not([hidden])').getByRole('button', { name: 'Show source' }).click();
   await expect(page.getByRole('textbox', { name: 'File content' })).toHaveCSS('font-size', '12px');
   const refreshed = 'refreshed-' + Date.now() + '.txt';
   await writeFile(path.join(repo, refreshed), 'new file');

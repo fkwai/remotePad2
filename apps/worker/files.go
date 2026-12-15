@@ -27,8 +27,14 @@ type fileEntry struct {
 	Name       string `json:"name"`
 	Path       string `json:"path"`
 	Directory  bool   `json:"directory"`
+	Git        bool   `json:"git,omitempty"`
 	Size       *int64 `json:"size,omitempty"`
 	ModifiedAt *int64 `json:"modifiedAt,omitempty"`
+}
+
+func hasGit(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
 }
 
 func openRegular(path string) (*os.File, os.FileInfo, error) {
@@ -190,6 +196,9 @@ func (w *worker) listFiles(out http.ResponseWriter, req *http.Request) {
 			continue
 		}
 		entry := fileEntry{Name: child.Name(), Path: filepath.Join(path, child.Name()), Directory: child.IsDir()}
+		if entry.Directory {
+			entry.Git = hasGit(entry.Path)
+		}
 		if details {
 			if info, err := child.Info(); err == nil {
 				size, mtime := info.Size(), info.ModTime().UnixMilli()
@@ -204,7 +213,11 @@ func (w *worker) listFiles(out http.ResponseWriter, req *http.Request) {
 		}
 		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
 	})
-	reply(out, 200, map[string]any{"path": path, "parent": filepath.Dir(path), "entries": entries})
+	res := map[string]any{"path": path, "parent": filepath.Dir(path), "entries": entries}
+	if hasGit(path) {
+		res["git"] = true
+	}
+	reply(out, 200, res)
 }
 
 func (w *worker) createFile(out http.ResponseWriter, req *http.Request) {

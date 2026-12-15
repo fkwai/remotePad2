@@ -1,4 +1,5 @@
 import { iconControl } from './icons';
+import { copyText } from './highlight';
 import type { FileEntry } from '@remotepad2/protocol';
 import { workspaceKey } from '../connection';
 import { api, button } from '../api';
@@ -9,6 +10,7 @@ export class FolderPanel {
   readonly dirty = false;
   label = '';
   private current: string;
+  private currentGit = false;
   private listing = document.createElement('div');
   private address = document.createElement('input');
   private details = false;
@@ -41,9 +43,10 @@ export class FolderPanel {
       if (event.target === this.listing) menu(event, [
         { label: 'New file…', action: () => void this.createEntry('file') },
         { label: 'New folder…', action: () => void this.createEntry('directory') },
+        { label: 'Copy full path', action: () => void copyText(this.current) },
         { label: 'Refresh', action: () => this.refresh() },
         { label: 'Add folder to Favorites', action: () => void this.pin('favorites', this.current) },
-        { label: 'Add folder to Repos', action: () => void this.pin('repos', this.current) },
+        ...(this.currentGit ? [{ label: 'Add folder to Repos', action: () => void this.pin('repos', this.current) }] : []),
       ]);
     };
     this.element.append(toolbar, this.listing);
@@ -83,9 +86,10 @@ export class FolderPanel {
   private async load(directory: string) {
     const generation = ++this.generation;
     try {
-      const result = await api<{ path: string; entries: FileEntry[] }>('/api/files?details=1&path=' + encodeURIComponent(directory));
+      const result = await api<{ path: string; git?: boolean; entries: FileEntry[] }>('/api/files?details=1&path=' + encodeURIComponent(directory));
       if (generation !== this.generation) return;
       this.current = result.path;
+      this.currentGit = Boolean(result.git);
       this.address.value = result.path;
       this.label = (result.path.split('/').pop() || '/') + '/';
       this.entries = result.entries.filter((entry) => localStorage.getItem(workspaceKey('show-hidden')) === 'true' || !entry.name.startsWith('.')); this.selected.clear(); this.anchor = -1;
@@ -119,11 +123,12 @@ export class FolderPanel {
           if (!this.selected.has(entry.path)) { this.selected = new Set([entry.path]); this.updateSelection(); }
           menu(event, [
             { label: 'Open', hint: 'Dbl-click / Enter', action: open },
+            { label: 'Copy full path', action: () => void copyText(entry.path) },
             ...(entry.directory ? [
               { label: 'New file…', action: () => void this.createEntry('file', entry.path) },
               { label: 'New folder…', action: () => void this.createEntry('directory', entry.path) },
               { label: 'Add to Favorites', action: () => void this.pin('favorites', entry.path) },
-              { label: 'Add to Repos', action: () => void this.pin('repos', entry.path) },
+              ...(entry.git ? [{ label: 'Add to Repos', action: () => void this.pin('repos', entry.path) }] : []),
             ] : []),
             { label: 'Refresh', action: () => this.refresh() },
           ]);

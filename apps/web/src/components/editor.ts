@@ -1,6 +1,8 @@
 import { marked } from 'marked';
 import type { FileContent } from '@remotepad2/protocol';
 import { api, button } from '../api';
+import { copyText, isCodeFile, renderCode } from './highlight';
+import { iconControl } from './icons';
 import { menu } from './menu';
 import { isImage, jsonTree, previewUrl, table } from './render';
 
@@ -20,7 +22,24 @@ export class EditorPanel {
     const toolbar = document.createElement('div');
     toolbar.className = 'editor-status';
     const image = isImage(file.path);
-    const canRender = image || /\.(md|markdown|html?|json|jsonl|ndjson|csv|tsv|log)$/i.test(file.path);
+    const code = isCodeFile(file.path);
+    const canRender = image || code || /\.(md|markdown|html?|json|jsonl|ndjson|csv|tsv|log)$/i.test(file.path);
+    const pathBar = document.createElement('div');
+    pathBar.className = 'editor-path-bar';
+    const pathText = document.createElement('span');
+    pathText.className = 'editor-path-text';
+    pathText.textContent = file.path;
+    pathText.title = file.path;
+    const copyPath = iconControl(button('', () => {
+      void copyText(this.file.path).then((ok) => {
+        if (!ok) return;
+        this.status('Copied ' + this.file.path);
+        copyPath.classList.add('copied');
+        window.setTimeout(() => copyPath.classList.remove('copied'), 1200);
+      });
+    }), 'Copy full path', 'copy');
+    pathText.onclick = () => copyPath.click();
+    pathBar.append(pathText, copyPath);
     this.preview.className = 'rendered-view';
     this.preview.setAttribute('aria-label', 'Rendered file');
     this.preview.hidden = true;
@@ -44,6 +63,7 @@ export class EditorPanel {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l' && canRender && !image) { event.preventDefault(); this.toggle(); }
     };
     this.element.oncontextmenu = (event) => menu(event, [
+      { label: 'Copy full path', action: () => void copyText(this.file.path).then((ok) => { if (ok) this.status('Copied ' + this.file.path); }) },
       ...(!image ? [{ label: 'Save', hint: 'Ctrl/⌘+S', action: () => void this.save() }] : []),
       ...(canRender && !image ? [{ label: this.rendered ? 'Show source' : 'Show rendered', hint: 'Ctrl/⌘+L', action: () => this.toggle() }] : []),
       ...(image ? [{ label: 'Reset zoom', hint: 'Ctrl+scroll', action: () => { this.scale = 1; this.zoom(0); } }] : []),
@@ -60,7 +80,7 @@ export class EditorPanel {
     }, { passive: false });
     this.info.className = 'editor-status-info'; this.info.textContent = file.path.split('/').pop() || '';
     toolbar.append(this.info);
-    this.element.append(this.text, this.preview, toolbar);
+    this.element.append(pathBar, this.text, this.preview, toolbar);
     if (canRender) this.toggle();
   }
   private zoom(delta: number) {
@@ -116,6 +136,8 @@ export class EditorPanel {
         requestAnimationFrame(() => { this.preview.scrollTop = this.preview.scrollHeight; });
       } else if (/\.(csv|tsv)$/i.test(this.file.path)) {
         this.preview.append(table(content, this.file.path));
+      } else if (isCodeFile(this.file.path)) {
+        this.preview.append(renderCode(content, this.file.path));
       } else {
         const log = document.createElement('pre');
         log.textContent = content;

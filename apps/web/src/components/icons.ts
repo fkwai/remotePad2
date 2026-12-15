@@ -1,4 +1,4 @@
-export type IconKind = 'layout' | 'refresh' | 'search' | 'favorite' | 'repo' | 'folder' | 'hidden' | 'chevron' | 'file' | 'new-file' | 'new-folder' | 'trash' | 'connect' | 'disconnect' | 'open' | 'plus' | 'terminal';
+export type IconKind = 'layout' | 'refresh' | 'search' | 'favorite' | 'repo' | 'folder' | 'hidden' | 'chevron' | 'file' | 'new-file' | 'new-folder' | 'copy' | 'trash' | 'connect' | 'disconnect' | 'open' | 'plus' | 'terminal';
 export function iconControl(control: HTMLButtonElement, label: string, kind: IconKind) {
   control.replaceChildren();
   control.classList.add('icon-button'); control.title = label; control.setAttribute('aria-label', label);
@@ -27,6 +27,7 @@ export function iconControl(control: HTMLButtonElement, label: string, kind: Ico
       file:'M5 2h7l4 4v12H5ZM12 2v5h4M8 11h5M8 14h5',
       'new-file':'M5 2h7l4 4v12H5ZM12 2v5h4M10 10v5M7.5 12.5h5',
       'new-folder':'M2 6V4h6l2 2h8v11H2ZM10 9.5v5M7.5 12h5',
+      copy:'M7 7h9v10H7ZM4 13H3V3h9v1',
     };
     const path = document.createElementNS(svg.namespaceURI, 'path'); path.setAttribute('d', shapes[kind]); svg.append(path);
   }
