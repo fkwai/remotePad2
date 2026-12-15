@@ -1,0 +1,25 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { renderInfoPlist, renderLoginAgentPlist, xmlEscape } from '../scripts/macos-app.mjs';
+
+test('macOS menu bar plist renderers escape XML and configure LSUIElement', () => {
+  assert.equal(xmlEscape('a&b<c>"d"'), 'a&amp;b&lt;c&gt;&quot;d&quot;');
+  const info = renderInfoPlist({
+    repoPath: '/Users/test/git/remotePad&2',
+    envPath: '/opt/homebrew/bin:/usr/bin',
+    port: 6020,
+    lane: 'dev',
+    version: '0.1.0',
+  });
+  assert.match(info, /<key>LSUIElement<\/key><true\/>/);
+  assert.match(info, /<key>RemotePadRepoPath<\/key><string>\/Users\/test\/git\/remotePad&amp;2<\/string>/);
+  assert.match(info, /<key>RemotePadPort<\/key><string>6020<\/string>/);
+
+  const agent = renderLoginAgentPlist({
+    executablePath: '/Users/test/Applications/RemotePad2.app/Contents/MacOS/RemotePad2',
+    logDir: '/Users/test/.remotepad2/run',
+  });
+  assert.match(agent, /<key>Label<\/key><string>cc\.remotepad2\.menubar<\/string>/);
+  assert.match(agent, /<key>RunAtLoad<\/key><true\/>/);
+  assert.match(agent, /<key>KeepAlive<\/key><false\/>/);
+});

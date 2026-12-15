@@ -285,3 +285,11 @@ Terminal-first web workbench, developed in this repository on dev.
   browser refresh. Backend: explicit `pnpm service restart-backend` (ends its
   local PTYs); `pnpm service restart` restarts only the gateway and preserves
   backend PTYs. Logs: ~/.remotepad2/run/service*.log.
+- macOS menu bar icon: `pnpm macos install` compiles `apps/macos/MenuBar.swift`
+  with `swiftc` into `~/Applications/RemotePad2.app` (`LSUIElement=true`) and
+  installs user LaunchAgent `cc.remotepad2.menubar` (and `cc.remotepad2.dev` if
+  not yet installed). Clicking the icon checks status on demand, opens `/dev/`
+  or `/main/`, runs manual `Check & Update` (`git pull --ff-only && pnpm
+  install --frozen-lockfile && pnpm build` without killing shells), or triggers
+  explicit gateway/backend restarts. `pnpm macos uninstall` removes only the
+  menu bar app without stopping the resident service or shells.
