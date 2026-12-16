@@ -261,6 +261,8 @@ test('search Favorites and Repos are independent docked tools and remember visib
   await expect(page.getByLabel('Favorites panel',{exact:true})).toBeVisible();
   await expect(page.getByLabel('Repos panel',{exact:true})).toBeVisible();
   await page.locator('.file-search-hit').click();
+  await expect(page.locator('.editor-body:not([hidden]) .code-view')).toContainText('print("hello")');
+  await page.locator('.editor-body:not([hidden])').getByRole('button',{name:'Show source'}).click();
   await expect(page.getByRole('textbox',{name:'File content'})).toHaveValue('print("hello")\n');
   await toolbar.getByRole('button',{name:'Favorites',exact:true}).click();
   await expect(page.getByLabel('Favorites panel',{exact:true})).toBeHidden();

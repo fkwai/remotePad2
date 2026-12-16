@@ -85,7 +85,15 @@ case "\${1:-open}" in
   open)
     URL="http://127.0.0.1:\${REMOTEPAD2_PORT:-6020}/dev/"
     echo "Opening \$URL"
-    xdg-open "\$URL" >/dev/null 2>&1 || true
+    if command -v google-chrome >/dev/null 2>&1; then
+      nohup google-chrome --app="\$URL" >/dev/null 2>&1 &
+    elif command -v chromium >/dev/null 2>&1; then
+      nohup chromium --app="\$URL" >/dev/null 2>&1 &
+    elif command -v chromium-browser >/dev/null 2>&1; then
+      nohup chromium-browser --app="\$URL" >/dev/null 2>&1 &
+    else
+      xdg-open "\$URL" >/dev/null 2>&1 || true
+    fi
     ;;
   update)
     curl -fsSL "https://raw.githubusercontent.com/${REPO}/dev/scripts/install-linux.sh" | bash
