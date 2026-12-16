@@ -298,3 +298,10 @@ Terminal-first web workbench, developed in this repository on dev.
   install --frozen-lockfile && pnpm build` without killing shells), or triggers
   explicit gateway/backend restarts. `pnpm macos uninstall` removes only the
   menu bar app without stopping the resident service or shells.
+- Linux residency & standalone install: `pnpm service install` also supports
+  Linux `systemd --user` (`~/.config/systemd/user/remotepad2.service`) with the
+  same `start|stop|status|restart|restart-backend` semantics (gateway restarts
+  keep shells; backend restarts end local PTYs). `scripts/install-linux.sh`
+  installs the rolling `dev-linux` GitHub prerelease (`remotepad2-linux-x64.tar.gz`)
+  into `~/.remotepad2/app/current`, creates `~/.local/bin/remotepad2` (`open`,
+  `update`, `status`, `restart`, `restart-backend`, `logs`) and a `.desktop` entry.
