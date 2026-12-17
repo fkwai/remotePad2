@@ -7,15 +7,18 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
 const editorLimit = 2 * 1024 * 1024
+const downloadLimit = 256 * 1024 * 1024
 
 type fileContent struct {
 	Path     string `json:"path"`
@@ -122,6 +125,8 @@ func (w *worker) registerFiles(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/files", w.createFile)
 	mux.HandleFunc("GET /api/search", w.searchFiles)
 	mux.HandleFunc("GET /api/preview/{key}/{path...}", w.previewFile)
+	mux.HandleFunc("GET /api/download", w.downloadFile)
+	mux.HandleFunc("HEAD /api/download", w.downloadFile)
 	mux.HandleFunc("GET /api/file", func(out http.ResponseWriter, req *http.Request) {
 		path, err := resolveFile(req.URL.Query().Get("path"))
 		if err != nil {
@@ -311,6 +316,47 @@ func (w *worker) previewFile(out http.ResponseWriter, req *http.Request) {
 	out.Header().Set("X-Content-Type-Options", "nosniff")
 	out.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(out, req, filepath.Base(path), info.ModTime(), file)
+}
+
+func attachmentHeader(filename string) string {
+	var ascii strings.Builder
+	for _, r := range filename {
+		if r >= 0x20 && r <= 0x7e && r != '"' && r != '\\' {
+			ascii.WriteRune(r)
+		} else {
+			ascii.WriteByte('_')
+		}
+	}
+	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, ascii.String(), url.PathEscape(filename))
+}
+
+func (w *worker) downloadFile(out http.ResponseWriter, req *http.Request) {
+	path, err := resolveFile(req.URL.Query().Get("path"))
+	if err != nil {
+		fail(out, 404, err)
+		return
+	}
+	file, info, err := openRegular(path)
+	if err != nil {
+		fail(out, 400, err)
+		return
+	}
+	defer file.Close()
+	if info.Size() > downloadLimit {
+		fail(out, 413, errors.New("Download exceeds 256 MB."))
+		return
+	}
+	out.Header().Set("Content-Type", "application/octet-stream")
+	out.Header().Set("Content-Disposition", attachmentHeader(filepath.Base(path)))
+	out.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	out.Header().Set("X-Content-Type-Options", "nosniff")
+	out.Header().Set("Cache-Control", "no-store")
+	if req.Method == http.MethodHead {
+		out.WriteHeader(http.StatusOK)
+		return
+	}
+	out.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(out, file)
 }
 
 func (w *worker) searchFiles(out http.ResponseWriter, req *http.Request) {

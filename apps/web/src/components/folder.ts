@@ -1,5 +1,6 @@
 import { iconControl } from './icons';
 import { copyText } from './highlight';
+import { downloadFile } from './render';
 import type { FileEntry } from '@remotepad2/protocol';
 import { workspaceKey } from '../connection';
 import { api, button } from '../api';
@@ -123,6 +124,7 @@ export class FolderPanel {
           if (!this.selected.has(entry.path)) { this.selected = new Set([entry.path]); this.updateSelection(); }
           menu(event, [
             { label: 'Open', hint: 'Dbl-click / Enter', action: open },
+            ...(!entry.directory ? [{ label: 'Download', action: () => void downloadFile(entry.path).catch((err) => this.status((err as Error).message)) }] : []),
             { label: 'Copy full path', action: () => void copyText(entry.path) },
             ...(entry.directory ? [
               { label: 'New file…', action: () => void this.createEntry('file', entry.path) },

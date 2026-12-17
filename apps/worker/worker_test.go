@@ -214,6 +214,18 @@ func TestChannelAndCreateFile(t *testing.T) {
 	if dup.StatusCode != 409 {
 		t.Fatalf("duplicate file status: %d", dup.StatusCode)
 	}
+	if err := os.WriteFile(filepath.Join(home, "created.txt"), []byte("payload"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	dl, err := http.Get(server.URL + "/api/download?path=" + filepath.Join(home, "created.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dlBody, _ := io.ReadAll(dl.Body)
+	dl.Body.Close()
+	if dl.StatusCode != 200 || string(dlBody) != "payload" || !strings.Contains(dl.Header.Get("Content-Disposition"), "attachment;") {
+		t.Fatalf("download: %d %q %q", dl.StatusCode, dlBody, dl.Header.Get("Content-Disposition"))
+	}
 
 	gotFs := false
 	for !gotFs {

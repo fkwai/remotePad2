@@ -111,5 +111,16 @@ test('POST /api/files creates files and folders atomically and rejects invalid n
       const res = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: bad, kind: 'file' } });
       assert.equal(res.statusCode, 400);
     }
+
+    await writeFile(path.join(root, 'report 中文.bin'), Buffer.from([1, 2, 3, 4]));
+    const head = await app.inject({ method: 'HEAD', url: '/api/download?path=' + encodeURIComponent(path.join(root, 'report 中文.bin')) });
+    assert.equal(head.statusCode, 200);
+    assert.equal(head.headers['content-length'], '4');
+    assert.match(String(head.headers['content-disposition']), /^attachment; filename="report __\.bin"; filename\*=UTF-8''report%20%E4%B8%AD%E6%96%87\.bin$/);
+    const dl = await app.inject({ method: 'GET', url: '/api/download?path=' + encodeURIComponent(path.join(root, 'report 中文.bin')) });
+    assert.equal(dl.statusCode, 200);
+    assert.deepEqual(dl.rawPayload, Buffer.from([1, 2, 3, 4]));
+    const dirDl = await app.inject({ method: 'GET', url: '/api/download?path=' + encodeURIComponent(root) });
+    assert.equal(dirDl.statusCode, 400);
   } finally { await app.close(); await rm(root, { recursive: true, force: true }); }
 });

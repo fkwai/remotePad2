@@ -1,5 +1,6 @@
 import type { FileEntry, Navigation } from '@remotepad2/protocol';
 import { copyText } from './highlight';
+import { downloadFile } from './render';
 import { iconControl } from './icons';
 import { popover } from './popover';
 import { workspaceKey } from '../connection';
@@ -145,7 +146,11 @@ export class FilesIndex {
           const row = button('', () => entry.directory ? this.openFolder(entry.path) : this.open(entry.path), entry.path);
           row.className = 'file-search-hit'; const name = document.createElement('span'); name.textContent = entry.name;
           const detail = document.createElement('small'); detail.textContent = entry.path.slice(this.root.length + 1); row.append(name, detail);
-          row.oncontextmenu = (event) => menu(event, [{label: entry.directory ? 'Open in Explorer' : 'Open', action: () => entry.directory ? this.openFolder(entry.path) : this.open(entry.path)}]);
+          row.oncontextmenu = (event) => menu(event, [
+            {label: entry.directory ? 'Open in Explorer' : 'Open', action: () => entry.directory ? this.openFolder(entry.path) : this.open(entry.path)},
+            ...(!entry.directory ? [{label: 'Download', action: () => void downloadFile(entry.path).catch((err) => { this.error.textContent = (err as Error).message; })}] : []),
+            {label: 'Copy full path', action: () => void copyText(entry.path)},
+          ]);
           return row;
         }));
         if (!result.hits.length || result.truncated) { const note = document.createElement('small'); note.textContent = result.truncated ? 'Showing limited results — narrow your search.' : 'No matching files'; this.searchResults.append(note); }
@@ -239,6 +244,7 @@ export class FilesIndex {
       row.onkeydown = (event) => { if (event.target === row && event.key === 'Enter') { event.preventDefault(); item.directory ? this.openFolder(item.path) : this.open(item.path); } };
       row.oncontextmenu = (event) => { this.selected = item.path; this.renderTree(); const isGit = Boolean(item.git || repos.has(item.path)); menu(event, [
         { label: item.directory ? 'Open in Explorer' : 'Open', hint: item.directory ? 'Dbl-click / Enter' : 'Enter', action: () => item.directory ? this.openFolder(item.path) : this.open(item.path) },
+        ...(!item.directory ? [{ label: 'Download', action: () => void downloadFile(item.path).catch((err) => { this.error.textContent = (err as Error).message; }) }] : []),
         { label: 'Copy full path', action: () => void copyText(item.path) },
         ...(item.directory ? [
           { label: 'New file…', action: () => void this.createEntry('file', item.path) },

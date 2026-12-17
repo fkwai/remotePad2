@@ -9,7 +9,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import WebSocket, { type RawData } from 'ws';
 import { closeSsh as closeSshConnections, connectedHosts as connectedSshHosts, connectSsh, disconnectSsh, healthy, sshProgress, sshSocket as socketFor, parseSsh } from './ssh.ts';
 
-const workerPath = /^\/api\/(?:health|files|file|search|preview|sessions|codex|navigation)(?:\/|\?|$)/;
+const workerPath = /^\/api\/(?:health|files|file|download|search|preview|sessions|codex|navigation)(?:\/|\?|$)/;
 const workerSocket = /^\/ws\/(?:(?:terminal|codex)\/[^/?]+|channel)$/;
 
 function localBrowser(req: FastifyRequest) {

@@ -13,6 +13,29 @@ export async function previewUrl(path: string) {
   });
   return workspaceUrl('/api/preview/' + await previewKey + '/' + path.split('/').filter(Boolean).map(encodeURIComponent).join('/'));
 }
+export async function downloadFile(path: string) {
+  const name = path.split('/').pop() || 'download';
+  const url = workspaceUrl('/api/download?path=' + encodeURIComponent(path));
+  let href = url;
+  try {
+    const probe = await fetch(url, { method: 'HEAD' });
+    if (probe.status === 404) {
+      href = await previewUrl(path);
+    } else if (!probe.ok) {
+      throw new Error(probe.status === 413 ? 'File exceeds the 256 MB download limit.' : 'Could not download file.');
+    }
+  } catch (error) {
+    if (error instanceof Error && (error.message.startsWith('File exceeds') || error.message.startsWith('Could not download'))) throw error;
+    href = await previewUrl(path);
+  }
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = name;
+  link.style.display = 'none';
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
 export const isImage = (path: string) => /\.(png|jpe?g|gif|webp|svg|bmp|ico)$/i.test(path);
 export function jsonTree(value: unknown, name = 'root', depth = 0): HTMLElement {
   if (depth > 50) {

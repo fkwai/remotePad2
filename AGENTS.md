@@ -67,9 +67,11 @@ Terminal-first web workbench, developed in this repository on dev.
   only appear for directories containing `.git` (or already pinned).
   POST /api/files (local Node and Linux Go worker) creates new files or folders
   atomically (409 on conflict) and pushes fs.changed over /ws/channel. New file,
-  New folder, and Copy full path are available in Files Index and Folder Explorer
-  context menus (Folder Explorer also keeps toolbar icons); creating a file opens
-  it in the Editor immediately.
+  New folder, Download (GET/HEAD /api/download up to 256 MB, proxied over SSH
+  with automatic fallback to /api/preview for older pinned workers), and Copy
+  full path are available in Files Index and Folder Explorer context menus
+  (Folder Explorer also keeps toolbar icons); creating a file opens it in the
+  Editor immediately.
 - Filename search: /api/search (local or SSH) returns bounded nested file/dir
   matches, respecting hidden files and skipping dependency/cache directories.
   Search input debounces requests and cancels stale responses; it never delays

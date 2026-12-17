@@ -8,7 +8,12 @@ import type { FileCreate } from '@remotepad2/protocol';
 import type { EventBus } from './events.ts';
 
 const LIMIT = 2 * 1024 * 1024;
+const DOWNLOAD_LIMIT = 256 * 1024 * 1024;
 const revision = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+function attachmentHeader(filename: string) {
+  const ascii = filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
 function read(file: string) {
   if (!statSync(file).isFile()) throw new Error('Choose a regular file.');
   if (statSync(file).size > LIMIT) throw new Error('File exceeds the 2 MB editor limit.');
@@ -37,6 +42,26 @@ export async function registerFiles(app: FastifyInstance, events?: EventBus) {
       reply.type(types[path.extname(file).toLowerCase()] || 'text/plain; charset=utf-8');
       return reply.send(createReadStream(file));
     } catch (error) { return reply.code(404).send({ error: (error as Error).message }); }
+  });
+
+  app.route<{ Querystring: { path?: string } }>({
+    method: ['GET', 'HEAD'],
+    url: '/api/download',
+    handler: async (req, reply) => {
+      try {
+        if (!req.query.path) return reply.code(400).send({ error: 'Choose a file.' });
+        const file = realpathSync(req.query.path);
+        const info = await stat(file);
+        if (!info.isFile()) return reply.code(400).send({ error: 'Choose a regular file.' });
+        if (info.size > DOWNLOAD_LIMIT) return reply.code(413).send({ error: 'Download exceeds 256 MB.' });
+        reply.header('content-disposition', attachmentHeader(path.basename(file)));
+        reply.header('content-length', String(info.size));
+        reply.header('x-content-type-options', 'nosniff');
+        reply.header('cache-control', 'no-store');
+        reply.type('application/octet-stream');
+        return req.method === 'HEAD' ? reply.send() : reply.send(createReadStream(file));
+      } catch (error) { return reply.code(404).send({ error: (error as Error).message }); }
+    },
   });
 
   app.get<{ Querystring: { path?: string; details?: string } }>('/api/files', async (req, reply) => {
