@@ -108,7 +108,7 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
         const response=await localFetch('/api/ssh/disconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host:command})});
         const result=await response.json();if(!response.ok)throw new Error(result.error || 'Could not disconnect.');
         if(data)data.connected=data.connected.filter(host=>host!==command);
-        progress.textContent='Disconnected from '+command+' · remote shells kept running';status(progress.textContent);
+        progress.textContent='Disconnected from '+command+' · remote shells kept running';status(command===sshTarget?'SSH disconnected · remote shells kept running':progress.textContent);
         await reload();
       }catch(reason){fail(reason);}
       finally{busy='';disconnecting=false;render();}

@@ -88,7 +88,7 @@ test('SSH from a remote workspace executes in a local terminal and opens the sam
 });
 
 test('remote reload and current-window refresh reconnect in place and preserve shell and dirty buffers',async({page,context,request})=>{
- const target='recover-cloud',id='recovery-window',file=path.join(fixtures,'restore.py');
+ const target='recover-cloud',id='recovery-window',file=path.join(fixtures,'restore.txt');
  await writeFile(file,'print("restored")\n');
  const shell=await(await request.post('/dev/api/sessions')).json();
  const setup={...(await(await request.post('/dev/api/sessions')).json()),kind:'ssh-connect',sshTarget:target,name:'SSH · '+target};
