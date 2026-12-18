@@ -375,6 +375,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       try? FileManager.default.removeItem(atPath: targetApp)
       try? FileManager.default.moveItem(atPath: extractedApp, toPath: targetApp)
       let _ = runShell("/usr/bin/plutil", ["-replace", "RemotePadPath", "-string", envPath, "\(targetApp)/Contents/Info.plist"])
+      let _ = runShell("/usr/bin/xattr", ["-dr", "com.apple.quarantine", targetApp])
+      let _ = runShell("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", targetApp])
       try? manifest.appSha256.write(toFile: appShaPath, atomically: true, encoding: .utf8)
 
       DispatchQueue.main.async {

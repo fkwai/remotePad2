@@ -71,6 +71,8 @@ mv "$APP_STAGE/RemotePad2.app" "$HOME/Applications/RemotePad2.app"
 NODE_DIR="$(dirname "$(command -v node)")"
 plutil -replace RemotePadPath -string "${NODE_DIR}:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
   "$HOME/Applications/RemotePad2.app/Contents/Info.plist"
+xattr -dr com.apple.quarantine "$HOME/Applications/RemotePad2.app" 2>/dev/null || true
+codesign --force --deep --sign - "$HOME/Applications/RemotePad2.app" >/dev/null 2>&1 || true
 printf '%s\n' "$APP_SHA" > "$APP_DIR/.app-sha256"
 
 PLIST="$HOME/Library/LaunchAgents/cc.remotepad2.menubar.plist"

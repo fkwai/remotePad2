@@ -120,7 +120,10 @@ jobs:
           tar -czf dist-macos/remotepad2-macos-arm64.tar.gz \
             release.json package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json worker-release.json \
             scripts/service.mjs apps/server apps/web/dist packages/protocol node_modules
-          swiftc -O -framework AppKit apps/macos/MenuBar.swift -o dist-macos/RemotePad2.app/Contents/MacOS/RemotePad2
+          swiftc -O -target arm64-apple-macos13.0 -framework AppKit apps/macos/MenuBar.swift -o dist-macos/RemotePad2-arm64
+          swiftc -O -target x86_64-apple-macos13.0 -framework AppKit apps/macos/MenuBar.swift -o dist-macos/RemotePad2-x86_64
+          lipo -create dist-macos/RemotePad2-arm64 dist-macos/RemotePad2-x86_64 -output dist-macos/RemotePad2.app/Contents/MacOS/RemotePad2
+          rm -f dist-macos/RemotePad2-arm64 dist-macos/RemotePad2-x86_64
           node --input-type=module -e '
             import { writeFileSync } from "node:fs";
             import { renderInfoPlist } from "./scripts/macos-app.mjs";
@@ -136,6 +139,7 @@ jobs:
             writeFileSync("dist-macos/RemotePad2.app/Contents/Info.plist", xml);
           ' "$version"
           plutil -lint dist-macos/RemotePad2.app/Contents/Info.plist
+          codesign --force --deep --sign - dist-macos/RemotePad2.app
           ditto -c -k --sequesterRsrc --keepParent dist-macos/RemotePad2.app dist-macos/RemotePad2-macos-arm64.zip
           runtime_sha="$(shasum -a 256 dist-macos/remotepad2-macos-arm64.tar.gz | awk '{print $1}')"
           app_sha="$(shasum -a 256 dist-macos/RemotePad2-macos-arm64.zip | awk '{print $1}')"
