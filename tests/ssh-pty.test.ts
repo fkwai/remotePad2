@@ -17,6 +17,7 @@ async function until(check:()=>boolean) {
 test('SSH runs in an interactive PTY: auth input, original stderr, failure and Ctrl+C', {timeout:25000},async()=>{
   const home=await mkdtemp(path.join(tempRoot,'rp2-ssh-pty-'));
   const before=process.env.HOME;process.env.HOME=home;
+  const beforeWorker=process.env.REMOTEPAD2_REMOTE_WORKER;process.env.REMOTEPAD2_REMOTE_WORKER='node';
   const app=Fastify();
   let current:Session;
   try {
@@ -63,6 +64,7 @@ exit 42
   } finally {
     await closeSsh();await app.close();
     if(before===undefined)delete process.env.HOME;else process.env.HOME=before;
+    if(beforeWorker===undefined)delete process.env.REMOTEPAD2_REMOTE_WORKER;else process.env.REMOTEPAD2_REMOTE_WORKER=beforeWorker;
     await rm(home,{recursive:true,force:true,maxRetries:3,retryDelay:100});
   }
 });
