@@ -1,6 +1,6 @@
 # RemotePad2 → xtia 开发交接
 
-> 2026-11-27 更新：用户已授权在本地独立 worktree 继续开发；最新约定见 [AGENTS.md](../AGENTS.md)。Linux Go 远端 worker 也已通过 PR #2 合入 dev。下方保留交接时的历史记录。
+> 2026-12-04 更新：本地统一使用 `/Users/kuaifang/git/remotePad2` 的 dev，不再为每项功能新建 worktree；测试仍隔离 HOME、状态和端口，最新约定见 [AGENTS.md](../AGENTS.md)。Linux Go 远端 worker 已发布稳定版 v0.1.0。下方保留交接时的历史记录。
 
 交接日期：2026-11-26。
 

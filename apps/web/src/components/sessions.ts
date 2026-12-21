@@ -14,6 +14,7 @@ interface SessionActions {
  directory:()=>string;
  metadata?:(sessions:CodexSession[])=>void;
 }
+export interface SessionAttention { unread: boolean; bell: boolean; }
 export class SessionsIndex {
  readonly element=document.createElement('section');
  private running=document.createElement('div');
@@ -25,8 +26,18 @@ export class SessionsIndex {
  private items:SessionInfo[]=[];
  private history:CodexSession[]=[];
  private active='';
+ private attention=new Map<string,SessionAttention>();
  private signature='';
  private resuming=new Set<string>();
+ private historyError='';
+ refresh(){return this.loadHistory();}
+ setHistory(sessions:CodexSession[]){
+  this.history=sessions;
+  if(this.error.textContent===this.historyError)this.error.textContent='';
+  this.historyError='';
+  this.actions.metadata?.(sessions);
+  this.draw();
+ }
  constructor(private actions:SessionActions){
   this.element.className='index sessions-index';this.element.setAttribute('aria-label','Sessions Index');
   const heading=document.createElement('div');heading.className='session-heading';
@@ -61,11 +72,11 @@ export class SessionsIndex {
   const codexHeading=document.createElement('div');codexHeading.className='index-modes';codexHeading.append('Codex history',iconControl(button('',()=>void this.loadHistory()),'Refresh Codex sessions','refresh'));
   this.error.className='error';this.error.setAttribute('role','alert');
   this.element.append(heading,form,this.search,filters,this.error,this.running,codexHeading,this.codex);
-  void this.loadHistory();window.setInterval(()=>{if(!this.resuming.size)void this.loadHistory();},10000);
+  void this.loadHistory();
  }
  private async loadHistory(){
-  try{const {sessions}=await api<{sessions:CodexSession[]}>('/api/codex/sessions');this.history=sessions;this.actions.metadata?.(sessions);this.draw();}
-  catch(reason){this.error.textContent=(reason as Error).message;}
+  try{const {sessions}=await api<{sessions:CodexSession[]}>('/api/codex/sessions');this.history=sessions;if(this.error.textContent===this.historyError)this.error.textContent='';this.historyError='';this.actions.metadata?.(sessions);this.draw();}
+  catch(reason){this.historyError=(reason as Error).message;this.error.textContent=this.historyError;}
  }
  private draw(){
   const query=this.search.value.trim().toLowerCase(),provider=this.provider.value,state=this.state.value;
@@ -74,8 +85,9 @@ export class SessionsIndex {
   const visible=this.items.filter(info=>(!provider||(info.agent||(info.codexId?'codex':'shell'))===provider)&&(!state||info.alive===(state==='running'))&&match(info.name,label(info),info.project,info.cwd,info.machine,sshTarget));
   this.running.replaceChildren();
   for(const info of visible){
-   const row=button('',()=>this.actions.open(info),info.cwd+'\n'+info.id);row.className='session-row'+(info.id===this.active?' active':'');
-   const title=document.createElement('span');title.className='session-title';title.textContent=info.name;
+   const attn=this.attention.get(info.id);
+   const row=button('',()=>this.actions.open(info),info.cwd+'\n'+info.id);row.className='session-row'+(info.id===this.active?' active':'')+(attn?.bell?' bell':attn?.unread?' unread':'');
+   const title=document.createElement('span');title.className='session-title';title.textContent=(attn?.bell?'● ':attn?.unread?'• ':'')+info.name;
    const agent=document.createElement('span');agent.className='agent-tag';agent.textContent=info.kind==='ssh-connect'?'SSH':label(info)+(info.kind==='codex-app'?' · App':'');
    const detail=document.createElement('small');detail.className='session-details';
    const project=document.createElement('span');project.className='project-tag';project.textContent=info.project||info.cwd.split('/').filter(Boolean).pop()||'/';
@@ -97,9 +109,10 @@ export class SessionsIndex {
   }
   if(!histories.length)this.codex.textContent='No matching Codex history';
  }
- render(sessions:SessionInfo[],active:string){
+ render(sessions:SessionInfo[],active:string,attention?:Map<string,SessionAttention>){
   const sorted=[...sessions].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)||a.id.localeCompare(b.id));
-  const signature=JSON.stringify([sorted,active]);if(signature===this.signature)return;this.signature=signature;
-  this.items=sorted;this.active=active;this.draw();
+  const attnEntries=attention?[...attention.entries()].sort((a,b)=>a[0].localeCompare(b[0])):[];
+  const signature=JSON.stringify([sorted,active,attnEntries]);if(signature===this.signature)return;this.signature=signature;
+  this.items=sorted;this.active=active;this.attention=new Map(attnEntries);this.draw();
  }
 }

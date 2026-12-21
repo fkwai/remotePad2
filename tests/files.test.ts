@@ -82,3 +82,45 @@ test('filename search finds nested matches, honors hidden filter and skips depen
     assert.equal((await app.inject('/api/search?q=')).statusCode,400);
   }finally{await app.close();await rm(root,{recursive:true,force:true});}
 });
+
+test('POST /api/files creates files and folders atomically and rejects invalid names or duplicates', async () => {
+  const root = await mkdtemp(path.join(tempRoot, 'rp2-create-'));
+  const app = Fastify();
+  try {
+    await registerFiles(app);
+    const createdFile = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: 'hello.txt', kind: 'file' } });
+    assert.equal(createdFile.statusCode, 201);
+    assert.deepEqual(createdFile.json(), { name: 'hello.txt', path: path.join(root, 'hello.txt'), directory: false });
+    const dupFile = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: 'hello.txt', kind: 'file' } });
+    assert.equal(dupFile.statusCode, 409);
+
+    const createdDir = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: 'sub', kind: 'directory' } });
+    assert.equal(createdDir.statusCode, 201);
+    assert.deepEqual(createdDir.json(), { name: 'sub', path: path.join(root, 'sub'), directory: true });
+    const dupDir = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: 'sub', kind: 'directory' } });
+    assert.equal(dupDir.statusCode, 409);
+
+    const gitDir = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: 'git-repo', kind: 'directory' } });
+    assert.equal(gitDir.statusCode, 201);
+    await app.inject({ method: 'POST', url: '/api/files', payload: { directory: path.join(root, 'git-repo'), name: '.git', kind: 'directory' } });
+    const listed = (await app.inject('/api/files?path=' + encodeURIComponent(root))).json();
+    assert.equal(listed.entries.find((e: any) => e.name === 'git-repo')?.git, true);
+    assert.equal(listed.entries.find((e: any) => e.name === 'sub')?.git, undefined);
+
+    for (const bad of ['', '..', '.', 'a/b', 'a\\b']) {
+      const res = await app.inject({ method: 'POST', url: '/api/files', payload: { directory: root, name: bad, kind: 'file' } });
+      assert.equal(res.statusCode, 400);
+    }
+
+    await writeFile(path.join(root, 'report 中文.bin'), Buffer.from([1, 2, 3, 4]));
+    const head = await app.inject({ method: 'HEAD', url: '/api/download?path=' + encodeURIComponent(path.join(root, 'report 中文.bin')) });
+    assert.equal(head.statusCode, 200);
+    assert.equal(head.headers['content-length'], '4');
+    assert.match(String(head.headers['content-disposition']), /^attachment; filename="report __\.bin"; filename\*=UTF-8''report%20%E4%B8%AD%E6%96%87\.bin$/);
+    const dl = await app.inject({ method: 'GET', url: '/api/download?path=' + encodeURIComponent(path.join(root, 'report 中文.bin')) });
+    assert.equal(dl.statusCode, 200);
+    assert.deepEqual(dl.rawPayload, Buffer.from([1, 2, 3, 4]));
+    const dirDl = await app.inject({ method: 'GET', url: '/api/download?path=' + encodeURIComponent(root) });
+    assert.equal(dirDl.statusCode, 400);
+  } finally { await app.close(); await rm(root, { recursive: true, force: true }); }
+});

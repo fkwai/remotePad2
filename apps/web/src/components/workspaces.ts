@@ -4,13 +4,14 @@ import { profile, sshTarget } from '../connection';
 import { forgetWindow, saveWindow, windowList, windowUrl } from '../windows';
 import { popover } from './popover';
 import { menu } from './menu';
+import { iconControl } from './icons';
 
-export function workspaceMenu(host: HTMLElement) {
+export function workspaceMenu(host: HTMLElement, refresh:()=>void) {
   const toggle = popover(host, 'RemotePad2', (body, close) => {
     const head = document.createElement('div'); head.className = 'version-pop-head'; head.append('RemotePad2', button('×', close, 'Close sessions menu')); body.append(head);
     const error = document.createElement('div'); error.className = 'error'; body.append(error);
     const heading = document.createElement('div'); heading.className = 'version-windows-head';
-    heading.append('Sessions', button('+ New', () => {
+    heading.append('Sessions', iconControl(button('',()=>{close();refresh();}), 'Refresh workspace', 'refresh'), button('+ New', () => {
       void saveWindow().catch(() => {});
       window.open(windowUrl(crypto.randomUUID()), '_blank', 'noopener');
     }, 'Open new workspace window'));
@@ -25,7 +26,7 @@ export function workspaceMenu(host: HTMLElement) {
         for (const row of rows) {
           const current = row.id === profile && row.ssh === sshTarget;
           const line = document.createElement('div'); line.className = 'workspace-row' + (current ? ' current' : '');
-          const open = button('', () => window.open(windowUrl(row.id, row.ssh), '_blank', 'noopener'));
+          const open = button('', () => {if(current){close();refresh();}else window.open(windowUrl(row.id, row.ssh), '_blank', 'noopener');});
           const name = document.createElement('span'); name.className = 'version-window-label'; name.textContent = (row.name === row.id || row.name === 'Default') ? (row.state.directory?.split('/').filter(Boolean).pop() || row.name) : row.name; open.title = row.state.directory || row.name;
           const detail = document.createElement('small'); detail.textContent = (row.ssh || localHostname) + (current ? ' · here' : ''); open.append(name, detail);
           const rename = async () => {
@@ -34,7 +35,8 @@ export function workspaceMenu(host: HTMLElement) {
             if (!response.ok) { error.textContent = 'Could not rename window.'; return; } void render();
           };
           open.oncontextmenu = (event) => menu(event, [
-            { label: 'Open in this window', action: async () => { await saveWindow().catch(() => {}); location.assign(windowUrl(row.id, row.ssh)); } },
+            { label: 'Open in this window', action: async () => { if(current){close();refresh();return;}await saveWindow().catch(() => {}); location.assign(windowUrl(row.id, row.ssh)); } },
+            ...(current?[{label:'Refresh workspace / reconnect',action:()=>{close();refresh();}}]:[]),
             { label: 'Open in new window', action: () => window.open(windowUrl(row.id, row.ssh), '_blank', 'noopener') },
             { label: 'Rename', action: () => void rename() },
             { label: 'Forget saved layout', action: () => void forgetWindow(row).then(() => { if (!current) void render(); }).catch((err) => { error.textContent = err.message; }) },

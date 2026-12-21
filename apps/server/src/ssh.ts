@@ -10,6 +10,7 @@ import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 import {sshDestination} from './ssh-hosts.ts';
 import type {Session,TerminalService} from './terminal.ts';
+import type {ChannelEvent} from '@remotepad2/protocol';
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const run=promisify(execFile);
 const common=['-T','-o','StrictHostKeyChecking=ask','-o','ConnectTimeout=10','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=3'];
@@ -19,7 +20,11 @@ const jobs=new Map<string,{session:Session;dir?:string;cancelled:boolean}>();
 const pending=new Map<string,Promise<void>>();
 const disconnects=new Map<string,Promise<void>>();
 const progress=new Map<string,{phase:string;startedAt:number;error?:string}>();
-function phase(input:string,value:string,error?:string){progress.set(input,{phase:value,startedAt:progress.get(input)?.startedAt||Date.now(),...(error?{error}:{})});}
+let publisher: ((event: ChannelEvent) => void) | undefined;
+export function setSshEventPublisher(fn?: (event: ChannelEvent) => void) { publisher = fn; }
+function emitStatus(input: string) { publisher?.({ type: 'ssh.status', host: input, status: { connected: connections.has(input), ...sshProgress(input) } }); }
+function emitHosts() { publisher?.({ type: 'ssh.hosts', connected: [...connections.keys()] }); }
+function phase(input:string,value:string,error?:string){progress.set(input,{phase:value,startedAt:progress.get(input)?.startedAt||Date.now(),...(error?{error}:{})});emitStatus(input);}
 export const sshProgress=(input:string)=>({...progress.get(input),terminal:jobs.get(input)?.session.info});
 export const sshSocket=(input:string)=>connections.get(input)?.socket;
 export const connectedHosts=()=>[...connections.keys()];
@@ -41,7 +46,7 @@ export function parseSsh(input: string): { options: string[]; host: string } {
 }
 export async function healthy(socketPath: string) {
   return new Promise<boolean>((resolve) => {
-    const req = request({ socketPath, path: '/api/health', timeout: 5000 }, (res) => { res.resume(); resolve(res.statusCode === 200); });
+    const req = request({ socketPath, path: '/api/health', agent: false, timeout: 5000 }, (res) => { res.resume(); resolve(res.statusCode === 200); });
     req.on('timeout', () => req.destroy()); req.on('error', () => resolve(false)); req.end();
   });
 }
@@ -145,10 +150,22 @@ ${displayCommand(['tar','-cf',archive,'-C',root,...packageFiles])}
     fi
     printf '\\nREMOTEPAD2_UID=%s\\n' "$(id -u)"
 `;
+    // Keep Unix socket paths short under /tmp to stay within macOS's 104-byte sun_path limit.
     const tunnel=await mkdtemp('/tmp/rp2-ssh-');
     transport={input,dir:tunnel,socket:tunnel+'/api.sock',control:tunnel+'/control.sock'};
     const output=dir+'/bootstrap.out',result=dir+'/result',script=dir+'/connect.sh';
     const ssh=displayCommand(['ssh',...common,...options,'-o','ControlMaster=no','-o','ControlPath=none','-o','ClearAllForwardings=yes','--',host,bootstrap]);
+    const probe=goWorker ? displayCommand(['ssh',...common,...options,'-o','ControlMaster=no','-o','ControlPath=none','-o','ClearAllForwardings=yes','--',host,'set -eux\n'+goBootstrap(goWorker.name,runtime.channel,goWorker.revision,true)]) : undefined;
+    const upload=`echo 'REMOTEPAD2_PHASE=Uploading backend'\n${ssh} < ${displayCommand([archive])} | tee ${displayCommand([output])}`;
+    const prepare=probe ? `if ${probe} </dev/null | tee ${displayCommand([output])}; then
+  :
+else
+  probe_code=$?
+  # Only a missing installation / unsupported runtime requests an upload.
+  # Authentication, host-key, cancellation and startup failures stay failures.
+  if test "$probe_code" -ne 42; then exit "$probe_code"; fi
+  ${upload}
+fi` : upload;
     const master=displayCommand(['ssh',...common,...options,'-M','-S',transport.control,'-f','-N','-o','ExitOnForwardFailure=yes','-L']);
     // bash -x runs in the ordinary PTY: commands, raw output and /dev/tty auth
     // all use the same interactive terminal. The authenticated master detaches.
@@ -159,7 +176,7 @@ set -euo pipefail
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'code=$?; printf "%s\\n" "$code" > ${displayCommand([result])}' EXIT
-${ssh} < ${displayCommand([archive])} | tee ${displayCommand([output])}
+${prepare}
 uid=$(sed -n 's/^REMOTEPAD2_UID=\\([0-9]*\\)$/\\1/p' ${displayCommand([output])} | tail -1)
 test -n "$uid"
 revision=$(sed -n 's/^REMOTEPAD2_REVISION=\\([a-f0-9]\\{20\\}\\)$/\\1/p' ${displayCommand([output])} | tail -1)
@@ -178,17 +195,17 @@ ${master} "${transport.socket}:/tmp/rp2-$uid-${runtime.channel}-$revision/api.so
       for(const line of complete){const match=line.match(/^REMOTEPAD2_PHASE=([^\r\n]+)/);if(match)phase(input,match[1]);}
     });
     job.session.process.write(displayCommand(['/bin/bash','-x',script])+'\r');
-    try {await waitCommand(result,job);} finally {watcher.dispose();}
+    try {await waitCommand(result,job);} finally {watcher.dispose(); if (job.dir) { const tempDir = job.dir; job.dir = undefined; void rm(tempDir, { recursive: true, force: true }); }}
     phase(input,'Waiting for tunnel health');
     const healthDeadline=Date.now()+30000;
     while(Date.now()<healthDeadline){
       if(job.cancelled)throw new Error('Connection cancelled.');
       if(await healthy(transport.socket)){
-        const ready=transport;connections.set(input,ready);phase(input,'Connected');
+        const ready=transport;connections.set(input,ready);phase(input,'Connected');emitHosts();
         let checking=false,failures=0;
         ready.monitor=setInterval(()=>{
           if(checking)return;checking=true;
-          void healthy(ready.socket).then(ok=>{failures=ok?0:failures+1;if(failures>=3 && connections.get(input)===ready){connections.delete(input);phase(input,'Disconnected');void stopTransport(ready);}}).finally(()=>{checking=false;});
+          void healthy(ready.socket).then(ok=>{failures=ok?0:failures+1;if(failures>=3 && connections.get(input)===ready){connections.delete(input);phase(input,'Disconnected');emitHosts();void stopTransport(ready);}}).finally(()=>{checking=false;});
         },15000);ready.monitor.unref();
         return;
       }
@@ -219,7 +236,7 @@ export function disconnectSsh(input:string){
     if(preparing && job){job.cancelled=true;if(job.session.info.alive)job.session.process.write('\x03');await preparing;}
     const transport=connections.get(input);
     try {
-      if(transport){await stopTransport(transport,true);if(connections.get(input)===transport)connections.delete(input);}
+      if(transport){await stopTransport(transport,true);if(connections.get(input)===transport){connections.delete(input);emitHosts();}}
       phase(input,'Disconnected');
     } catch(error){phase(input,'Connected',(error as Error).message);throw error;}
   })().finally(()=>disconnects.delete(input));

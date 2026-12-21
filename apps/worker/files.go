@@ -7,15 +7,18 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
 const editorLimit = 2 * 1024 * 1024
+const downloadLimit = 256 * 1024 * 1024
 
 type fileContent struct {
 	Path     string `json:"path"`
@@ -27,8 +30,14 @@ type fileEntry struct {
 	Name       string `json:"name"`
 	Path       string `json:"path"`
 	Directory  bool   `json:"directory"`
+	Git        bool   `json:"git,omitempty"`
 	Size       *int64 `json:"size,omitempty"`
 	ModifiedAt *int64 `json:"modifiedAt,omitempty"`
+}
+
+func hasGit(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
 }
 
 func openRegular(path string) (*os.File, os.FileInfo, error) {
@@ -113,8 +122,11 @@ func (w *worker) directory(req *http.Request) (string, error) {
 
 func (w *worker) registerFiles(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/files", w.listFiles)
+	mux.HandleFunc("POST /api/files", w.createFile)
 	mux.HandleFunc("GET /api/search", w.searchFiles)
 	mux.HandleFunc("GET /api/preview/{key}/{path...}", w.previewFile)
+	mux.HandleFunc("GET /api/download", w.downloadFile)
+	mux.HandleFunc("HEAD /api/download", w.downloadFile)
 	mux.HandleFunc("GET /api/file", func(out http.ResponseWriter, req *http.Request) {
 		path, err := resolveFile(req.URL.Query().Get("path"))
 		if err != nil {
@@ -189,6 +201,9 @@ func (w *worker) listFiles(out http.ResponseWriter, req *http.Request) {
 			continue
 		}
 		entry := fileEntry{Name: child.Name(), Path: filepath.Join(path, child.Name()), Directory: child.IsDir()}
+		if entry.Directory {
+			entry.Git = hasGit(entry.Path)
+		}
 		if details {
 			if info, err := child.Info(); err == nil {
 				size, mtime := info.Size(), info.ModTime().UnixMilli()
@@ -203,7 +218,64 @@ func (w *worker) listFiles(out http.ResponseWriter, req *http.Request) {
 		}
 		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
 	})
-	reply(out, 200, map[string]any{"path": path, "parent": filepath.Dir(path), "entries": entries})
+	res := map[string]any{"path": path, "parent": filepath.Dir(path), "entries": entries}
+	if hasGit(path) {
+		res["git"] = true
+	}
+	reply(out, 200, res)
+}
+
+func (w *worker) createFile(out http.ResponseWriter, req *http.Request) {
+	var input struct {
+		Directory string `json:"directory"`
+		Name      string `json:"name"`
+		Kind      string `json:"kind"`
+	}
+	if !body(out, req, 65536, &input) {
+		return
+	}
+	if input.Kind != "file" && input.Kind != "directory" {
+		fail(out, 400, errors.New("Choose file or directory."))
+		return
+	}
+	name := strings.TrimSpace(input.Name)
+	if name == "" || name == "." || name == ".." || utf8.RuneCountInString(name) > 255 || strings.ContainsAny(name, "/\\\x00\r\n") {
+		fail(out, 400, errors.New("Enter a valid file or folder name."))
+		return
+	}
+	rawDir := strings.TrimSpace(input.Directory)
+	if rawDir == "" {
+		rawDir = w.home
+	}
+	dir, err := filepath.Abs(rawDir)
+	if err != nil {
+		fail(out, 400, err)
+		return
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		fail(out, 400, errors.New("Choose a directory."))
+		return
+	}
+	target := filepath.Join(dir, name)
+	if input.Kind == "directory" {
+		err = os.Mkdir(target, 0755)
+	} else {
+		var file *os.File
+		file, err = os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		if err == nil {
+			err = file.Close()
+		}
+	}
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			fail(out, 409, errors.New("A file or folder with that name already exists."))
+			return
+		}
+		fail(out, 400, err)
+		return
+	}
+	w.events.publish(channelEvent{Type: "fs.changed", Directory: dir})
+	reply(out, 201, fileEntry{Name: name, Path: target, Directory: input.Kind == "directory"})
 }
 
 var previewTypes = map[string]string{
@@ -244,6 +316,47 @@ func (w *worker) previewFile(out http.ResponseWriter, req *http.Request) {
 	out.Header().Set("X-Content-Type-Options", "nosniff")
 	out.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(out, req, filepath.Base(path), info.ModTime(), file)
+}
+
+func attachmentHeader(filename string) string {
+	var ascii strings.Builder
+	for _, r := range filename {
+		if r >= 0x20 && r <= 0x7e && r != '"' && r != '\\' {
+			ascii.WriteRune(r)
+		} else {
+			ascii.WriteByte('_')
+		}
+	}
+	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, ascii.String(), url.PathEscape(filename))
+}
+
+func (w *worker) downloadFile(out http.ResponseWriter, req *http.Request) {
+	path, err := resolveFile(req.URL.Query().Get("path"))
+	if err != nil {
+		fail(out, 404, err)
+		return
+	}
+	file, info, err := openRegular(path)
+	if err != nil {
+		fail(out, 400, err)
+		return
+	}
+	defer file.Close()
+	if info.Size() > downloadLimit {
+		fail(out, 413, errors.New("Download exceeds 256 MB."))
+		return
+	}
+	out.Header().Set("Content-Type", "application/octet-stream")
+	out.Header().Set("Content-Disposition", attachmentHeader(filepath.Base(path)))
+	out.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	out.Header().Set("X-Content-Type-Options", "nosniff")
+	out.Header().Set("Cache-Control", "no-store")
+	if req.Method == http.MethodHead {
+		out.WriteHeader(http.StatusOK)
+		return
+	}
+	out.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(out, file)
 }
 
 func (w *worker) searchFiles(out http.ResponseWriter, req *http.Request) {

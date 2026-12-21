@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile, unlink, open } from 'node:fs/promises';
 import { request } from 'node:http';
 import { channels, type Channel } from './gateway.ts';
 const run = promisify(execFile);
-export const repo = fileURLToPath(new URL('../../../', import.meta.url));
+export const repo = process.env.REMOTEPAD2_APP_ROOT || fileURLToPath(new URL('../../../', import.meta.url));
 export const runtimeDir = process.env.REMOTEPAD2_RUN_DIR || path.join(os.homedir(), '.remotepad2/run');
 const checkoutDir = process.env.REMOTEPAD2_LANES_DIR || path.join(os.homedir(), 'work/remotepad2-lanes');
 export const socketFor = (channel: Channel) => path.join(runtimeDir, channel + '.sock');
@@ -22,8 +22,12 @@ export async function laneAlive(channel: Channel, port: number) {
 export async function laneStatuses(port: number) {
   return { lanes: await Promise.all(channels.map(async (name) => ({ name, ...await metadata(name), alive: await laneAlive(name, port), url: '/' + name + '/' }))) };
 }
+async function releaseInfo(dir: string): Promise<{ commit?: string; channel?: string } | undefined> {
+  try { return JSON.parse(await readFile(path.join(dir, 'release.json'), 'utf8')); } catch { return undefined; }
+}
 async function prepare(channel: Channel) {
   if (channel === 'dev') {
+    if (await releaseInfo(repo)) return repo;
     const branch = (await run('git', ['-C', repo, 'branch', '--show-current'])).stdout.trim();
     if (branch !== 'dev') throw new Error('Start dev from the dev checkout. The launcher never switches your working branch.');
     return repo;
@@ -57,11 +61,14 @@ export async function startLane(channel: Channel, port: number) {
     await set({ phase: 'Installing and building', cwd });
     const log = await open(path.join(runtimeDir, channel + '.log'), 'a', 0o600);
     try {
-      const command = (args: string[]) => new Promise<void>((resolve, reject) => {
-        const child = spawn('pnpm', args, { cwd, stdio: ['ignore', log.fd, log.fd], env: { ...process.env, REMOTEPAD2_WORKER_SOCKET: '', REMOTEPAD2_LOCAL_SOCKET: '' } });
-        child.on('error', reject); child.on('close', (code) => code === 0 ? resolve() : reject(new Error('pnpm ' + args.join(' ') + ' failed; see ' + runtimeDir + '/' + channel + '.log')));
-      });
-      await command(['install', '--frozen-lockfile']); await command(['build']);
+      const release = await releaseInfo(cwd);
+      if (!release) {
+        const command = (args: string[]) => new Promise<void>((resolve, reject) => {
+          const child = spawn('pnpm', args, { cwd, stdio: ['ignore', log.fd, log.fd], env: { ...process.env, REMOTEPAD2_WORKER_SOCKET: '', REMOTEPAD2_LOCAL_SOCKET: '' } });
+          child.on('error', reject); child.on('close', (code) => code === 0 ? resolve() : reject(new Error('pnpm ' + args.join(' ') + ' failed; see ' + runtimeDir + '/' + channel + '.log')));
+        });
+        await command(['install', '--frozen-lockfile']); await command(['build']);
+      }
       const previous = await metadata(channel);
       if (previous.pid) { try { process.kill(previous.pid, 0); throw new Error('A previous process still owns this lane; stop it explicitly.'); } catch (error: any) { if (error.code !== 'ESRCH') throw error; } }
       await unlink(socketFor(channel)).catch(() => {});
@@ -71,7 +78,7 @@ export async function startLane(channel: Channel, port: number) {
       });
       child.unref();
       child.on('error', () => {});
-      const commit = (await run('git', ['-C', cwd, 'rev-parse', '--short', 'HEAD'])).stdout.trim();
+      const commit = release?.commit || (await run('git', ['-C', cwd, 'rev-parse', '--short', 'HEAD'])).stdout.trim();
       await set({ pid: child.pid, cwd, commit, phase: 'Starting', started: Date.now() });
       for (let attempt = 0; attempt < 50; attempt++) {
         if (await laneAlive(channel, port)) { await set({ pid: child.pid, cwd, commit, phase: 'Running', started: Date.now() }); return; }
@@ -90,17 +97,31 @@ export async function startLane(channel: Channel, port: number) {
 export async function waitForLane(channel: Channel) { await starting.get(channel); }
 export async function stopLane(channel: Channel, port: number) {
   const meta = await metadata(channel);
-  if (meta.pid) {
-    let exists = true; try { process.kill(meta.pid, 0); } catch (error: any) { if (error.code === 'ESRCH') exists = false; else throw error; }
-    if (exists) {
-      const identity = await new Promise<number | undefined>((resolve) => {
-        const req = request({socketPath:socketFor(channel),path:'/api/health',headers:{host:'127.0.0.1:' + port},timeout:1500}, reply => {
-          let body = ''; reply.on('data', chunk => body += chunk); reply.on('end', () => { try { resolve(JSON.parse(body).pid); } catch { resolve(undefined); } });
-        }); req.on('error',()=>resolve(undefined)); req.on('timeout',()=>req.destroy()); req.end();
-      });
-      if (identity !== meta.pid) throw new Error('Could not verify lane process identity; no process was stopped.');
-      process.kill(meta.pid, 'SIGTERM');
+  const live = await new Promise<{ pid?: number; channel?: string | null } | undefined>((resolve) => {
+    const req = request({ socketPath: socketFor(channel), path: '/api/health', headers: { host: '127.0.0.1:' + port }, timeout: 1500 }, (reply) => {
+      let body = ''; reply.on('data', (chunk) => { body += chunk; }); reply.on('end', () => { try { resolve(JSON.parse(body)); } catch { resolve(undefined); } });
+    }); req.on('error', () => resolve(undefined)); req.on('timeout', () => req.destroy()); req.end();
+  });
+  const targetPid = live?.pid && (!live.channel || live.channel === channel) ? live.pid : undefined;
+  if (targetPid) {
+    process.kill(targetPid, 'SIGTERM');
+    for (let n = 0; n < 50; n++) {
+      let alive = true; try { process.kill(targetPid, 0); } catch { alive = false; }
+      if (!alive) break;
+      await new Promise((r) => setTimeout(r, 100));
     }
+    try { process.kill(targetPid, 0); process.kill(targetPid, 'SIGKILL'); } catch {}
+  } else if (meta.pid) {
+    let exists = true; try { process.kill(meta.pid, 0); } catch (error: any) { if (error.code === 'ESRCH') exists = false; else throw error; }
+    if (exists) throw new Error('Could not verify lane process identity; no process was stopped.');
   }
-  await writeFile(metaFile(channel), JSON.stringify({ ...meta, phase: 'Stopped' }), { mode: 0o600 });
+  await writeFile(metaFile(channel), JSON.stringify({ ...meta, pid: undefined, phase: 'Stopped' }), { mode: 0o600 });
+}
+export async function cleanLane(channel: Channel, port: number) {
+  if (channel === 'dev') throw new Error('Refusing to remove the main dev checkout.');
+  if (await laneAlive(channel, port)) throw new Error(channel + ' is still running; stop it first with `pnpm lanes stop ' + channel + '`.');
+  const checkout = path.join(checkoutDir, channel);
+  await run('git', ['-C', repo, 'worktree', 'remove', '--force', checkout], { timeout: 15000 }).catch(() => {});
+  await run('git', ['-C', repo, 'worktree', 'prune'], { timeout: 15000 }).catch(() => {});
+  await unlink(metaFile(channel)).catch(() => {});
 }

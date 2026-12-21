@@ -1,5 +1,6 @@
 import type { SshProgress, SessionInfo } from '@remotepad2/protocol';
 import { localFetch } from '../base';
+import { localChannel } from '../channel';
 import { profile, sshTarget } from '../connection';
 import { button } from '../api';
 import { iconControl } from './icons';
@@ -7,7 +8,7 @@ import { popover } from './popover';
 
 type Machine = {id:string;name:string;command:string};
 type Hosts = {local:{hostname:string;user:string;platform:string;arch:string;homedir:string};hosts:string[];connected:string[];saved?:Machine[]};
-export function connectionsButton(host: HTMLElement, status: (message: string) => void, showConnection: (session: SessionInfo, url?: string) => void) {
+export function connectionsButton(host: HTMLElement, status: (message: string) => void, showConnection: (session: SessionInfo, url?: string) => void, reconnect?:()=>Promise<void>) {
   const toggle = popover(host, 'Computers', (current, close) => {
     current.classList.add('ssh-manager');
     let data:Hosts|undefined, busy='', disconnecting=false, signature='';
@@ -39,6 +40,7 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
       void save(input.value.trim(),name.value.trim()).then(()=>{input.value='';name.value='';add.open=false;}).catch(fail).finally(()=>{saveButton.disabled=false;});
     };
     const open=(command:string)=>{
+      if(command===sshTarget&&reconnect){close();void reconnect();return;}
       const url=new URL(location.href);url.searchParams.set('ssh',command);if(profile!=='default')url.searchParams.set('w',profile);
       const remote=window.open(url.href,'_blank');if(remote){remote.opener=null;close();}
     };
@@ -52,6 +54,17 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
       details.append(title,destination,state);
       const action=iconControl(button('',()=>connected?open(command):void connect(command)),connected?'Open':'Connect',connected?'open':'connect');action.title=(connected?'Open ':'Connect to ')+label;action.dataset.connect='';action.disabled=Boolean(busy);
       line.append(details,action);
+      if(connected||command===sshTarget){
+        const terminal=iconControl(button('',()=>{
+          error.textContent='';
+          void localFetch('/api/ssh/'+encodeURIComponent(command)+'/status').then(async response=>{
+            const state=await response.json() as SshProgress;
+            if(!response.ok||!state.terminal?.alive)throw new Error(state.error||'No live SSH connection terminal. Connect first.');
+            showConnection(state.terminal);close();
+          }).catch(fail);
+        }),'Show SSH terminal','terminal');
+        terminal.title='Show SSH terminal · '+label;line.append(terminal);
+      }
       if(connected){const disconnect=iconControl(button('',()=>void disconnectMachine(command)),'Disconnect','disconnect');disconnect.title='Disconnect '+label+' (keep remote shells)';disconnect.disabled=Boolean(busy);line.append(disconnect);}
 
       if(id){const remove=iconControl(button('',()=>{
@@ -95,7 +108,7 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
         const response=await localFetch('/api/ssh/disconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host:command})});
         const result=await response.json();if(!response.ok)throw new Error(result.error || 'Could not disconnect.');
         if(data)data.connected=data.connected.filter(host=>host!==command);
-        progress.textContent='Disconnected from '+command+' · remote shells kept running';status(progress.textContent);
+        progress.textContent='Disconnected from '+command+' · remote shells kept running';status(command===sshTarget?'SSH disconnected · remote shells kept running':progress.textContent);
         await reload();
       }catch(reason){fail(reason);}
       finally{busy='';disconnecting=false;render();}
@@ -105,6 +118,7 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
       progress.textContent='Connecting to '+command+' · preparing remote backend…';status(progress.textContent);
       let terminal:SessionInfo|undefined;
       try {
+        if(command===sshTarget&&reconnect){await reconnect();close();return;}
         const response=await localFetch('/api/ssh/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host:command})});
         let state=await response.json() as SshProgress;
         if(!response.ok)throw new Error(state.error || 'SSH connection failed.');
@@ -115,9 +129,19 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
           if(!terminal)throw new Error('Restart this lane backend to enable the SSH terminal.');
           const elapsed=Math.floor((Date.now()-(state.startedAt||Date.now()))/1000);
           progress.textContent='Connecting to '+command+' · '+(state.phase || 'Preparing remote backend')+' · '+elapsed+'s';status(progress.textContent);
-          await new Promise(resolve=>window.setTimeout(resolve,750));
-          const response=await localFetch('/api/ssh/'+encodeURIComponent(command)+'/status');
-          state=await response.json();if(!response.ok)throw new Error(state.error || 'Could not read SSH status.');
+          state=await new Promise<SshProgress>((resolve,reject)=>{
+            let settled=false;
+            const finish=(next:SshProgress)=>{if(settled)return;settled=true;off();clearTimeout(tick);resolve(next);};
+            const off=localChannel.on(event=>{if(event.type==='ssh.status'&&event.host===command)finish(event.status);});
+            const tick=window.setTimeout(async()=>{
+              try{
+                const res=await localFetch('/api/ssh/'+encodeURIComponent(command)+'/status');
+                const next=await res.json();
+                if(!res.ok){settled=true;off();reject(new Error(next.error || 'Could not read SSH status.'));return;}
+                finish(next);
+              }catch(err){settled=true;off();reject(err);}
+            },750);
+          });
         }
         const url=new URL(location.href);url.searchParams.set('ssh',command);if(profile!=='default')url.searchParams.set('w',profile);
         if(data && !data.connected.includes(command))data.connected.push(command);
@@ -133,8 +157,10 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
       finally {busy='';render();}
     };
     void reload().catch(reason=>{info.textContent='Machine information unavailable';fail(reason);});
-    const poll=()=>{if(!current.isConnected)return;void reload().catch(fail).finally(()=>{if(current.isConnected)window.setTimeout(poll,3000);});};
-    window.setTimeout(poll,3000);
+    const unsubscribe=localChannel.on(event=>{
+      if(!current.isConnected){unsubscribe();return;}
+      if(event.type==='ssh.hosts'&&data){data.connected=event.connected;render();}
+    });
   });
   toggle.textContent=sshTarget || 'Local machine';toggle.title=sshTarget?'SSH: '+sshTarget:'Local machine';
   toggle.classList.toggle('remote-target',Boolean(sshTarget));

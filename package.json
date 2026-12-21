@@ -1,7 +1,7 @@
 {
   "name": "remotepad2",
   "private": true,
-  "version": "0.1.0-nightly.20261130",
+  "version": "0.1.0-nightly.20261221",
   "type": "module",
   "packageManager": "pnpm@10.15.0",
   "engines": {
@@ -16,7 +16,9 @@
     "lanes": "apps/server/node_modules/.bin/tsx apps/server/src/lane-cli.ts",
     "test": "apps/server/node_modules/.bin/tsx --test tests/*.test.ts",
     "test:e2e": "playwright test",
-    "test:gateway": "E2E_GATEWAY=1 playwright test"
+    "test:gateway": "E2E_GATEWAY=1 playwright test",
+    "service": "node scripts/service.mjs",
+    "macos": "node scripts/macos-app.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
@@ -24,7 +26,7 @@
     "typescript": "^5.9.2"
   },
   "remotepad2Build": {
-    "source": "1b5ef399185a6040ce28594742d95b1e28131a2e",
-    "date": "20261130"
+    "source": "f440c4d2125572e664da99d9c1bb71f7d38962ef",
+    "date": "20261221"
   }
 }

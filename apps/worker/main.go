@@ -23,14 +23,16 @@ type worker struct {
 	home         string
 	channel      string
 	previewKey   string
+	events       *eventHub
 	terminals    terminals
 	filesMu      sync.Mutex
 	navigationMu sync.Mutex
 }
 
 func newWorker(home, channel string) *worker {
-	return &worker{home: home, channel: channel, previewKey: rand.Text(),
-		terminals: terminals{sessions: make(map[string]*session)}}
+	events := newEventHub()
+	return &worker{home: home, channel: channel, previewKey: rand.Text(), events: events,
+		terminals: terminals{sessions: make(map[string]*session), events: events}}
 }
 
 func (w *worker) routes() http.Handler {
@@ -45,6 +47,7 @@ func (w *worker) routes() http.Handler {
 	w.registerFiles(mux)
 	w.registerTerminals(mux)
 	w.registerNavigation(mux)
+	w.registerChannel(mux)
 	return mux
 }
 
@@ -114,9 +117,11 @@ func serve(socket string) error {
 	go func() { done <- server.Serve(listener) }()
 	select {
 	case err := <-done:
+		w.events.close()
 		w.terminals.close()
 		return err
 	case <-ctx.Done():
+		w.events.close()
 		w.terminals.close()
 		shutdown, stop := context.WithTimeout(context.Background(), 3*time.Second)
 		defer stop()

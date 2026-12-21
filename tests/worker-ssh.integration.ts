@@ -91,6 +91,8 @@ test('SSH installs and reattaches to the Go worker over a private forward', {tim
     });
     assert.equal(disconnected.status, 200);
     await connect();
+    assert.match(terminal!.replay, /REMOTEPAD2_PHASE=Reusing installed Go worker/);
+    assert.doesNotMatch(terminal!.replay, /^\+ cat\r?$/m, 'Warm reconnect must not drain an uploaded archive.');
     const reconnected = await (await fetch(proxy + '/health')).json();
     assert.equal(reconnected.pid, health.pid);
     const listed = await (await fetch(proxy + '/sessions')).json();

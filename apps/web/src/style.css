@@ -270,6 +270,9 @@ button.icon-button { display: inline-flex; align-items: center; justify-content:
 .index .session-create-actions > button { width: 28px; }
 .index .session-row { display: block; border: 1px solid transparent; border-radius: 5px; padding: 8px; margin: 3px 0; }
 .session-row.active { border-color: #436354; background: #7ee0c50a; }
+.session-row.unread .session-title { color: #a6d3b4; }
+.session-row.bell { border-color: #c99b49; background: #e6c07b14; }
+.session-row.bell .session-title { color: #e6c07b; }
 .session-title { display: block; font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .agent-tag, .session-state { display: inline-block; margin-top: 5px; font-size: 10px; color: #8e999f; }
 .agent-tag { margin-right: 8px; color: #a8bfdc; }
@@ -278,3 +281,22 @@ button.icon-button { display: inline-flex; align-items: center; justify-content:
 .session-state.live { color: #8ad3b4; }
 .session-empty { color: #8e999f; font-size: 11px; padding: 6px; }
 .sessions-index .index-modes > .icon-button { width: 28px; margin-left: auto; }
+.editor-path-bar { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid #262a2e; background: #191c1f; min-height: 26px; flex-shrink: 0; }
+.editor-path-text { flex: 1; min-width: 0; font: 11px ui-monospace, Menlo, Consolas, monospace; color: #8b95a6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.editor-path-text:hover { color: #dee3e7; }
+.editor-path-bar > button.icon-button { width: 22px; height: 22px; padding: 3px; color: #8b95a6; }
+.editor-path-bar > button.icon-button:hover, .editor-path-bar > button.icon-button.copied { color: #a6d3b4; }
+.code-view { font: 12px/1.55 ui-monospace, Menlo, Consolas, monospace; padding: 8px 0; tab-size: 2; }
+.code-row { display: flex; padding: 0 12px 0 0; }
+.code-row:hover { background: #ffffff06; }
+.code-ln { flex: 0 0 46px; padding-right: 12px; text-align: right; color: #5b636d; user-select: none; }
+.code-line { flex: 1; white-space: pre; color: #dce2e6; }
+.tok-keyword { color: #c792ea; }
+.tok-string { color: #a6d3b4; }
+.tok-comment { color: #67727e; font-style: italic; }
+.tok-number { color: #f0b27a; }
+.tok-fn { color: #82aaff; }
+.tok-type { color: #e6c07b; }
+.tok-meta { color: #e6c07b; }
+.tok-prop { color: #9bc2ee; }
+.code-truncated { padding: 8px 14px; color: #8b95a6; font-size: 11px; }

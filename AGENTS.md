@@ -2,12 +2,16 @@
 
 Terminal-first web workbench, developed in this repository on dev.
 
-## Development location (updated 2026-11-27)
+## Development location (updated 2026-12-04)
 
-- The user explicitly resumed development in this local conversation on
-  2026-11-27, overriding the earlier xtia-only handoff. Local feature work and
-  isolated tests are authorized again. Use a separate worktree, never restart
-  the running user install for development. xtia remains available for testing.
+- The user resumed local development on 2026-11-27 and requested a single
+  dev working tree on 2026-12-04. Use `/Users/kuaifang/git/remotePad2` on dev
+  for normal development. Do not create per-feature/per-task worktrees unless
+  explicitly requested. Tests still use isolated HOME, state and ports; never
+  restart the running user install for development. xtia remains available.
+- The main/nightly directories under `~/work/remotepad2-lanes` are managed
+  runtime installs, not additional development worktrees. Keep running ones
+  intact when cleaning development worktrees; do not stop their sessions.
 - Canonical repository: https://github.com/fkwai/remotePad2, branch **dev**.
   The older https://github.com/fkwai/remotePad is reference material; its final
   local SSH changes were preserved on its dev branch at a54d0db.
@@ -39,13 +43,16 @@ Terminal-first web workbench, developed in this repository on dev.
   buttons with accessible labels/tooltips; tree and Explorer refresh do too. Editor
   and Terminal have their own tabs. Drag the three separators to resize; hiding
   a panel preserves its geometry, including across reloads.
-- Editor defaults to rendered Markdown/HTML, images, JSON/JSONL, CSV/TSV and logs.
-  The bottom-left </> status button switches source/rendered (Ctrl/⌘+L);
-  Save exists only in context menus / Ctrl/⌘+S, with no editor top toolbar.
-  Code uses a 12px font. The tab-strip ◫ opens a draggable second editor, with
-  shared dirty buffers and saves across panes; split state/ratio are restored. Markdown/HTML
-  use opaque sandbox frames. Preview capability paths preserve relative assets
-  locally and through SSH without allowing sandbox access to normal APIs.
+- Editor defaults to rendered Markdown/HTML, images, JSON/JSONL, CSV/TSV, logs,
+  and syntax-highlighted code files (.py, .js/.ts, .go, .rs, .sh, .c/.cpp, .swift,
+  .java, .css, .sql, .yml/.toml, etc.) with line numbers. A compact top path bar
+  displays the full file path with one-click copy. The bottom-left </> status
+  button switches source/rendered (Ctrl/⌘+L); Save exists only in context menus /
+  Ctrl/⌘+S. Code uses a 12px font. The tab-strip ◫ opens a draggable second editor,
+  with shared dirty buffers and saves across panes; split state/ratio are restored.
+  Markdown/HTML use opaque sandbox frames. Preview capability paths preserve
+  relative assets locally and through SSH without allowing sandbox access to
+  normal APIs.
 - File tree address input lives in the Go to path popover beside Refresh;
   .* toggles dotfiles in both tree and Explorer and persists per window.
   File tree is its own scroll container. Parent row plus every expanded folder
@@ -56,7 +63,15 @@ Terminal-first web workbench, developed in this repository on dev.
   Go to path and hidden-files. The first three toggle independent docked
   sections (all enabled initially), persisted per window as sidebar-panels.
   Favorites/Repos are no longer mutually exclusive tabs. SVG icons share one
-  stroke style; directory pin toggles remain independent.
+  stroke style; directory pin toggles remain independent, and Repo pins/actions
+  only appear for directories containing `.git` (or already pinned).
+  POST /api/files (local Node and Linux Go worker) creates new files or folders
+  atomically (409 on conflict) and pushes fs.changed over /ws/channel. New file,
+  New folder, Download (GET/HEAD /api/download up to 256 MB, proxied over SSH
+  with automatic fallback to /api/preview for older pinned workers), and Copy
+  full path are available in Files Index and Folder Explorer context menus
+  (Folder Explorer also keeps toolbar icons); creating a file opens it in the
+  Editor immediately.
 - Filename search: /api/search (local or SSH) returns bounded nested file/dir
   matches, respecting hidden files and skipping dependency/cache directories.
   Search input debounces requests and cancels stale responses; it never delays
@@ -71,6 +86,13 @@ Terminal-first web workbench, developed in this repository on dev.
   open on double-click / right-click Open / Enter; Icons/Details toggle the
   listing with file size and modification time. Folder tabs have a Refresh menu.
 - Terminal readiness/reconnection never steals focus from file/editor inputs.
+- Event channel (/ws/channel, proxied via /ws/ssh/:host/channel for remote
+  targets): replaces periodic frontend polling with push events for session
+  snapshots/upserts/removals, throttled PTY output activity and BEL/OSC 9/99
+  attention notifications (highlighted in Sessions Index and browser tab title),
+  Codex history updates (fs.watch), SSH status/host changes, and fs.changed
+  directory refreshes. Window snapshots save on debounced UI mutations and
+  pagehide instead of a 1-second poll.
 - Binary previews allow 32 MB; the editable UTF-8 limit remains 2 MB.
 - Backend PTYs survive browser closure and reconnect via stable session IDs.
   Closing a Terminal tab explicitly deletes that session and ends its process.
@@ -230,3 +252,58 @@ Terminal-first web workbench, developed in this repository on dev.
   recording EXIT status. Bash 5 can otherwise record zero after Ctrl+C and
   wrongly enter tunnel health polling. The PTY regression asserts code 130
   and a usable shell after cancellation; Linux PR CI must pass before merge.
+
+- Linux SSH reconnect probes the installed Go worker with empty stdin before any
+  upload. Matching workers (and their PTYs) are reused; only probe exit 42
+  (missing binary / unsupported target) falls back to uploading. Other SSH or
+  startup failures stay visible. Never stream an archive just to discard it on
+  a warm reconnect. Isolated SSH regression checks the same PID and no drain.
+
+- Stable release approved 2026-11-30: v0.1.0. `worker-release.json` pins the
+  default Linux worker release tag, source tree and SHA-256 independently of
+  local HEAD. dev/nightly do not implicitly upgrade remote workers. Explicit
+  REMOTEPAD2_WORKER_ARCHIVE remains the opt-in for a development worker.
+  Cache stays source-tree keyed; promoting identical bytes preserves the remote
+  revision/PID/PTYS. Tag v* CI runs verification then promotes the checked
+  source-worker asset to a normal GitHub release. No runtime restarts on release.
+
+- Remote window recovery: reload first ensures its saved ?ssh= transport is
+  connected before file/session/restore requests. Left RemotePad2 menu's current
+  row and icon-only Refresh workspace recover in this window; its context menu
+  also offers Refresh workspace / reconnect. File-tree Refresh uses the same
+  single-flight recovery. Other window rows still open a separate window.
+  Matching-target Computers Open/Connect also recovers in place. Setup commands
+  stay in a real local terminal; recovery never opens a new browser tab or
+  reloads dirty editor buffers. SSH target, lane, ?w=, geometry and selected
+  remote shell survive. Idle polling never undoes an explicit Disconnect.
+
+- SSH connection terminals remain ordinary local PTYs with real command/output
+  replay. Opening an already-connected remote window restores its live setup
+  terminal tab in the background, retaining the selected remote shell and
+  layout. Active setup still shows/selects its terminal tab while connecting.
+  Computers menu's connected/current machine row has a terminal icon (Show SSH
+  terminal) to reveal that exact local PTY, including after browser reload; it
+  does not reconnect or start a replacement shell.
+
+- macOS residency: `pnpm service install` installs user LaunchAgent
+  `cc.remotepad2.dev` (login startup + crash recovery), serving loopback 6020
+  and ensuring the single dev backend is running. Source stays in this checkout.
+  No Git pulls or file watchers run automatically. Frontend: `pnpm build` and
+  browser refresh. Backend: explicit `pnpm service restart-backend` (ends its
+  local PTYs); `pnpm service restart` restarts only the gateway and preserves
+  backend PTYs. Logs: ~/.remotepad2/run/service*.log.
+- macOS menu bar icon: `pnpm macos install` compiles `apps/macos/MenuBar.swift`
+  with `swiftc` into `~/Applications/RemotePad2.app` (`LSUIElement=true`) and
+  installs user LaunchAgent `cc.remotepad2.menubar` (and `cc.remotepad2.dev` if
+  not yet installed). Clicking the icon checks status on demand, opens `/dev/`
+  or `/main/`, runs manual `Check & Update` (`git pull --ff-only && pnpm
+  install --frozen-lockfile && pnpm build` without killing shells), or triggers
+  explicit gateway/backend restarts. `pnpm macos uninstall` removes only the
+  menu bar app without stopping the resident service or shells.
+- Linux residency & standalone install: `pnpm service install` also supports
+  Linux `systemd --user` (`~/.config/systemd/user/remotepad2.service`) with the
+  same `start|stop|status|restart|restart-backend` semantics (gateway restarts
+  keep shells; backend restarts end local PTYs). `scripts/install-linux.sh`
+  installs the rolling `dev-linux` GitHub prerelease (`remotepad2-linux-x64.tar.gz`)
+  into `~/.remotepad2/app/current`, creates `~/.local/bin/remotepad2` (`open`,
+  `update`, `status`, `restart`, `restart-backend`, `logs`) and a `.desktop` entry.
