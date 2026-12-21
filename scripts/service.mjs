@@ -32,7 +32,7 @@ WantedBy=default.target
 }
 
 async function stopBackendAndWait(node, root, logs) {
-  await run(node, ['--import', 'tsx', 'src/lane-cli.ts', 'stop', 'dev'], { cwd: path.join(root, 'apps/server') }).catch(() => {});
+  await run(node, ['--import', 'tsx', 'src/lane-cli.ts', 'stop', 'dev'], { cwd: path.join(root, 'apps/server') });
   let meta = {};
   try { meta = JSON.parse(await readFile(path.join(logs, 'dev.json'), 'utf8')); } catch {}
   if (meta.pid) {

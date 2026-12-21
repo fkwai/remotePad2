@@ -97,19 +97,25 @@ export async function startLane(channel: Channel, port: number) {
 export async function waitForLane(channel: Channel) { await starting.get(channel); }
 export async function stopLane(channel: Channel, port: number) {
   const meta = await metadata(channel);
-  if (meta.pid) {
-    let exists = true; try { process.kill(meta.pid, 0); } catch (error: any) { if (error.code === 'ESRCH') exists = false; else throw error; }
-    if (exists) {
-      const identity = await new Promise<number | undefined>((resolve) => {
-        const req = request({socketPath:socketFor(channel),path:'/api/health',headers:{host:'127.0.0.1:' + port},timeout:1500}, reply => {
-          let body = ''; reply.on('data', chunk => body += chunk); reply.on('end', () => { try { resolve(JSON.parse(body).pid); } catch { resolve(undefined); } });
-        }); req.on('error',()=>resolve(undefined)); req.on('timeout',()=>req.destroy()); req.end();
-      });
-      if (identity !== meta.pid) throw new Error('Could not verify lane process identity; no process was stopped.');
-      process.kill(meta.pid, 'SIGTERM');
+  const live = await new Promise<{ pid?: number; channel?: string | null } | undefined>((resolve) => {
+    const req = request({ socketPath: socketFor(channel), path: '/api/health', headers: { host: '127.0.0.1:' + port }, timeout: 1500 }, (reply) => {
+      let body = ''; reply.on('data', (chunk) => { body += chunk; }); reply.on('end', () => { try { resolve(JSON.parse(body)); } catch { resolve(undefined); } });
+    }); req.on('error', () => resolve(undefined)); req.on('timeout', () => req.destroy()); req.end();
+  });
+  const targetPid = live?.pid && (!live.channel || live.channel === channel) ? live.pid : undefined;
+  if (targetPid) {
+    process.kill(targetPid, 'SIGTERM');
+    for (let n = 0; n < 50; n++) {
+      let alive = true; try { process.kill(targetPid, 0); } catch { alive = false; }
+      if (!alive) break;
+      await new Promise((r) => setTimeout(r, 100));
     }
+    try { process.kill(targetPid, 0); process.kill(targetPid, 'SIGKILL'); } catch {}
+  } else if (meta.pid) {
+    let exists = true; try { process.kill(meta.pid, 0); } catch (error: any) { if (error.code === 'ESRCH') exists = false; else throw error; }
+    if (exists) throw new Error('Could not verify lane process identity; no process was stopped.');
   }
-  await writeFile(metaFile(channel), JSON.stringify({ ...meta, phase: 'Stopped' }), { mode: 0o600 });
+  await writeFile(metaFile(channel), JSON.stringify({ ...meta, pid: undefined, phase: 'Stopped' }), { mode: 0o600 });
 }
 export async function cleanLane(channel: Channel, port: number) {
   if (channel === 'dev') throw new Error('Refusing to remove the main dev checkout.');
