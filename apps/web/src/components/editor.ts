@@ -4,7 +4,7 @@ import { api, button } from '../api';
 import { copyText, isCodeFile, renderCode } from './highlight';
 import { iconControl } from './icons';
 import { menu } from './menu';
-import { isImage, jsonTree, previewUrl, table } from './render';
+import { downloadFile, isImage, jsonTree, previewUrl, table } from './render';
 
 export class EditorPanel {
   readonly element = document.createElement('section');
@@ -63,6 +63,7 @@ export class EditorPanel {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l' && canRender && !image) { event.preventDefault(); this.toggle(); }
     };
     this.element.oncontextmenu = (event) => menu(event, [
+      { label: 'Download', action: () => void downloadFile(this.file.path).catch((err) => this.status((err as Error).message)) },
       { label: 'Copy full path', action: () => void copyText(this.file.path).then((ok) => { if (ok) this.status('Copied ' + this.file.path); }) },
       ...(!image ? [{ label: 'Save', hint: 'Ctrl/⌘+S', action: () => void this.save() }] : []),
       ...(canRender && !image ? [{ label: this.rendered ? 'Show source' : 'Show rendered', hint: 'Ctrl/⌘+L', action: () => this.toggle() }] : []),

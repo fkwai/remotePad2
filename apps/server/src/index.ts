@@ -54,7 +54,9 @@ events.register(app, {
   history: () => codexSessions(),
   ...(workerSocket ? {} : { connectedHosts }),
 });
-const web = fileURLToPath(new URL('../../web/dist/', import.meta.url));
+const web = process.env.REMOTEPAD2_APP_ROOT
+  ? path.join(process.env.REMOTEPAD2_APP_ROOT, 'apps/web/dist')
+  : fileURLToPath(new URL('../../web/dist/', import.meta.url));
 if (!workerSocket && existsSync(path.join(web, 'index.html'))) await app.register(staticFiles, { root: web });
 if (workerSocket) {
   const { unlink } = await import('node:fs/promises');

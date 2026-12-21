@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile, unlink, open } from 'node:fs/promises';
 import { request } from 'node:http';
 import { channels, type Channel } from './gateway.ts';
 const run = promisify(execFile);
-export const repo = fileURLToPath(new URL('../../../', import.meta.url));
+export const repo = process.env.REMOTEPAD2_APP_ROOT || fileURLToPath(new URL('../../../', import.meta.url));
 export const runtimeDir = process.env.REMOTEPAD2_RUN_DIR || path.join(os.homedir(), '.remotepad2/run');
 const checkoutDir = process.env.REMOTEPAD2_LANES_DIR || path.join(os.homedir(), 'work/remotepad2-lanes');
 export const socketFor = (channel: Channel) => path.join(runtimeDir, channel + '.sock');

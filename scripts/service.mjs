@@ -9,7 +9,8 @@ const run = promisify(execFile);
 const xml = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const systemdQuote = (s) => '"' + String(s).replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
 
-export function renderSystemdUnit({ node, root, home, envPath, logs }) {
+export function renderSystemdUnit({ node, root, home, envPath, logs, appRoot }) {
+  const appRootEnv = appRoot ? `\nEnvironment=${systemdQuote('REMOTEPAD2_APP_ROOT=' + appRoot)}` : '';
   return `[Unit]
 Description=RemotePad2 local gateway service
 After=network.target
@@ -19,7 +20,7 @@ Type=simple
 WorkingDirectory=${path.join(root, 'apps/server')}
 ExecStart=${systemdQuote(node)} --import tsx src/service.ts
 Environment=${systemdQuote('HOME=' + home)}
-Environment=${systemdQuote('PATH=' + envPath)}
+Environment=${systemdQuote('PATH=' + envPath)}${appRootEnv}
 Restart=always
 RestartSec=5
 StandardOutput=append:${path.join(logs, 'service.log')}
@@ -74,11 +75,14 @@ async function main() {
       await mkdir(logs, { recursive: true, mode: 0o700 });
       const envPath = [path.dirname(node), path.join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':');
       const args = [node, '--import', 'tsx', 'src/service.ts'];
+      const appRootEnv = process.env.REMOTEPAD2_APP_ROOT
+        ? `<key>REMOTEPAD2_APP_ROOT</key><string>${xml(process.env.REMOTEPAD2_APP_ROOT)}</string>`
+        : '';
       const doc = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>
 <key>Label</key><string>${label}</string>
 <key>ProgramArguments</key><array>${args.map((s) => '<string>' + xml(s) + '</string>').join('')}</array>
 <key>WorkingDirectory</key><string>${xml(path.join(root, 'apps/server'))}</string>
-<key>EnvironmentVariables</key><dict><key>HOME</key><string>${xml(home)}</string><key>PATH</key><string>${xml(envPath)}</string></dict>
+<key>EnvironmentVariables</key><dict><key>HOME</key><string>${xml(home)}</string><key>PATH</key><string>${xml(envPath)}</string>${appRootEnv}</dict>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer>
 <key>StandardOutPath</key><string>${xml(path.join(logs, 'service.log'))}</string>
 <key>StandardErrorPath</key><string>${xml(path.join(logs, 'service-error.log'))}</string>
@@ -116,7 +120,7 @@ async function main() {
       await mkdir(path.dirname(unitPath), { recursive: true });
       await mkdir(logs, { recursive: true, mode: 0o700 });
       const envPath = [path.dirname(node), path.join(home, '.local/bin'), '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':');
-      await writeFile(unitPath, renderSystemdUnit({ node, root, home, envPath, logs }), { mode: 0o600 });
+      await writeFile(unitPath, renderSystemdUnit({ node, root, home, envPath, logs, appRoot: process.env.REMOTEPAD2_APP_ROOT }), { mode: 0o600 });
       await run('systemctl', ['--user', 'daemon-reload']);
       await run('systemctl', ['--user', 'enable', '--now', unitName]);
       console.log('Installed: ' + unitPath);
