@@ -169,6 +169,15 @@ test('editor uses bottom source toggle, menu save and shared editable split pane
   await page.reload();
   await expect(page.locator('#secondary-editor')).toBeVisible();
   await expect(page.frameLocator('#editor-content iframe').getByRole('heading')).toHaveText('Edited on right');
+  // Independent split panes + Close to the Right / Close Others
+  await page.locator('#secondary-editor').click();
+  await row(page, 'data.csv').locator('.tree-name').click();
+  await expect(page.locator('#secondary-tabs .tab')).toHaveCount(2);
+  await expect(page.locator('#editor-tabs .tab')).toHaveCount(1);
+  await page.locator('#secondary-tabs .tab').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Close to the Right', exact: true }).click();
+  await expect(page.locator('#secondary-tabs .tab')).toHaveCount(1);
+  await expect(page.locator('#editor-tabs .tab')).toHaveCount(1);
 });
 
 test('SSH progress and failure stay visible while aliases remain expanded', async ({page,request}) => {

@@ -47,8 +47,14 @@ Terminal-first web workbench, developed in this repository on dev.
   and syntax-highlighted Go, JS/TS, Python, and R code files (.go, .js/.ts/.jsx/.tsx,
   .py, .r/.R) with line numbers. A compact top path bar displays the full file path
   with one-click copy. The bottom-left </> status button switches source/rendered
-  (Ctrl/⌘+L); Save exists only in context menus / Ctrl/⌘+S. Code uses a 12px font. The tab-strip ◫ opens a draggable second editor,
-  with shared dirty buffers and saves across panes; split state/ratio are restored.
+  (Ctrl/⌘+L); Save exists only in context menus / Ctrl/⌘+S. Code uses a 12px font.
+  The tab-strip ◫ opens an independent draggable second editor pane (VS Code style:
+  each pane owns its own tab list, focused pane receives new opens, closing the last
+  tab in a pane collapses the split, and closing split merges remaining tabs into
+  left), while shared dirty buffers and saves stay synced whenever the same file is
+  open in both panes; split state, per-pane tabs, and ratio are restored. Editor
+  tab context menus include Open/Move to other pane, Close, Close Others, and Close
+  to the Right.
   Markdown/HTML use opaque sandbox frames. Preview capability paths preserve
   relative assets locally and through SSH without allowing sandbox access to
   normal APIs.

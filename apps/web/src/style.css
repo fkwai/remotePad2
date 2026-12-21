@@ -300,3 +300,4 @@ button.icon-button { display: inline-flex; align-items: center; justify-content:
 .tok-meta { color: #e6c07b; }
 .tok-prop { color: #9bc2ee; }
 .code-truncated { padding: 8px 14px; color: #8b95a6; font-size: 11px; }
+.editor-pane.focused > .tabs { box-shadow: inset 0 1px 0 #8aead066; }

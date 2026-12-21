@@ -37,8 +37,8 @@ let focusedPane: 'left' | 'right' = 'left';
 let splitOpen = localStorage.getItem(workspaceKey('editor-split')) === 'true';
 let splitRatio = Number(localStorage.getItem(workspaceKey('editor-ratio'))) || 0.5;
 const secondary = new Map<string, EditorPanel | FolderPanel>();
-get('primary-editor').onpointerdown = () => { focusedPane = 'left'; };
-get('secondary-editor').onpointerdown = () => { focusedPane = 'right'; };
+get('primary-editor').onpointerdown = () => { if (focusedPane !== 'left') { focusedPane = 'left'; renderEditors(); } };
+get('secondary-editor').onpointerdown = () => { if (focusedPane !== 'right') { focusedPane = 'right'; renderEditors(); } };
 let sessionList: SessionInfo[] = [];
 const attention = new Map<string, SessionAttention>();
 const baseTitle = sshTarget ? `${sshTarget} · RemotePad2` : 'RemotePad2';
@@ -128,6 +128,12 @@ async function renameSession(info:SessionInfo){
   const terminal=terminals.get(info.id);if(terminal)terminal.info=updated;
   sessionList=sessionList.map(row=>row.id===info.id?updated:row);renderTerminals();
 }
+type PaneSide = 'left' | 'right';
+const paneMap = (side: PaneSide) => side === 'left' ? editors : secondary;
+const paneContent = (side: PaneSide) => get(side === 'left' ? 'editor-content' : 'secondary-content');
+const serializeTabs = (map: Map<string, EditorPanel | FolderPanel>) =>
+  JSON.stringify([...map].map(([path, panel]) => panel instanceof FolderPanel ? { folder: panel.path } : { file: path }));
+
 function syncEditor(path: string, from: EditorPanel) {
   const state = from.snapshot();
   const original = editors.get(path), other = secondary.get(path);
@@ -135,52 +141,146 @@ function syncEditor(path: string, from: EditorPanel) {
   if (other instanceof EditorPanel && other !== from) other.sync(state);
   renderEditors();
 }
-function ensureSecondary(path: string) {
-  if (secondary.has(path)) return;
-  const original = editors.get(path);
-  if (!original) return;
+function cloneIntoPane(path: string, side: PaneSide) {
+  const target = paneMap(side), other = paneMap(side === 'left' ? 'right' : 'left');
+  if (target.has(path)) return true;
+  const source = other.get(path);
+  if (!source) return false;
   let panel: EditorPanel | FolderPanel;
-  if (original instanceof FolderPanel) panel = new FolderPanel(original.path, (path) => void openFile(path), renderEditors, status);
-  else { panel = new EditorPanel(original.snapshot().file, () => syncEditor(path, panel as EditorPanel), status); panel.sync(original.snapshot()); }
-  secondary.set(path, panel); get('secondary-content').append(panel.element);
+  if (source instanceof FolderPanel) {
+    panel = new FolderPanel(source.path, (filePath) => void openFile(filePath), renderEditors, status);
+  } else {
+    panel = new EditorPanel(source.snapshot().file, () => syncEditor(path, panel as EditorPanel), status);
+    panel.sync(source.snapshot());
+  }
+  target.set(path, panel);
+  paneContent(side).append(panel.element);
+  return true;
+}
+function collapseEmptyPane() {
+  if (!splitOpen) return;
+  if (secondary.size === 0) {
+    splitOpen = false;
+    secondaryFile = '';
+    focusedPane = 'left';
+    return;
+  }
+  if (editors.size === 0) {
+    for (const [key, panel] of secondary) {
+      editors.set(key, panel);
+      get('editor-content').append(panel.element);
+    }
+    secondary.clear();
+    activeFile = secondaryFile || [...editors.keys()].at(-1) || '';
+    secondaryFile = '';
+    splitOpen = false;
+    focusedPane = 'left';
+  }
+}
+function closeTab(side: PaneSide, path: string, skipRender = false): boolean {
+  const target = paneMap(side), other = paneMap(side === 'left' ? 'right' : 'left');
+  const panel = target.get(path);
+  if (!panel) return true;
+  if (panel.dirty && !other.has(path) && !confirm('Discard unsaved changes in ' + path + '?')) return false;
+  panel.element.remove();
+  target.delete(path);
+  if (side === 'left' && activeFile === path) activeFile = [...target.keys()].at(-1) || '';
+  if (side === 'right' && secondaryFile === path) secondaryFile = [...target.keys()].at(-1) || '';
+  if (!skipRender) {
+    collapseEmptyPane();
+    renderEditors();
+  }
+  return true;
+}
+function closeMultiple(side: PaneSide, paths: string[]) {
+  for (const path of paths) {
+    if (!closeTab(side, path, true)) break;
+  }
+  collapseEmptyPane();
+  renderEditors();
+}
+function mergeRightIntoLeft() {
+  for (const [key, panel] of secondary) {
+    if (editors.has(key)) {
+      panel.element.remove();
+    } else {
+      editors.set(key, panel);
+      get('editor-content').append(panel.element);
+    }
+  }
+  secondary.clear();
+  if (!activeFile || !editors.has(activeFile)) activeFile = [...editors.keys()].at(-1) || '';
+  secondaryFile = '';
+  splitOpen = false;
+  focusedPane = 'left';
 }
 function renderEditors() {
-  localStorage.setItem(workspaceKey('editor-tabs'), JSON.stringify([...editors].map(([path, panel]) => panel instanceof FolderPanel ? { folder: panel.path } : { file: path })));
+  localStorage.setItem(workspaceKey('editor-tabs'), serializeTabs(editors));
+  localStorage.setItem(workspaceKey('secondary-tabs'), serializeTabs(secondary));
   const active = editors.get(activeFile);
   localStorage.setItem(workspaceKey('active-file'), active instanceof FolderPanel ? 'folder:' + active.path : activeFile);
-  localStorage.setItem(workspaceKey('secondary-file'), secondaryFile);
+  const secActive = secondary.get(secondaryFile);
+  localStorage.setItem(workspaceKey('secondary-file'), secActive instanceof FolderPanel ? 'folder:' + secActive.path : secondaryFile);
   localStorage.setItem(workspaceKey('editor-split'), String(splitOpen));
   get('secondary-editor').hidden = get('editor-divider').hidden = !splitOpen;
+  get('primary-editor').classList.toggle('focused', splitOpen && focusedPane === 'left');
+  get('secondary-editor').classList.toggle('focused', splitOpen && focusedPane === 'right');
   get('primary-editor').style.flex = splitOpen ? String(splitRatio) : '1';
   get('secondary-editor').style.flex = String(1 - splitRatio);
-  if (splitOpen && secondaryFile) ensureSecondary(secondaryFile);
-  const close = (path: string) => {
-    const editor = editors.get(path)!;
-    if (editor.dirty && !confirm('Discard unsaved changes in ' + path + '?')) return;
-    editor.element.remove(); secondary.get(path)?.element.remove(); secondary.delete(path); editors.delete(path);
-    if (activeFile === path) activeFile = [...editors.keys()].at(-1) || '';
-    if (secondaryFile === path) secondaryFile = [...editors.keys()].at(-1) || '';
-    renderEditors();
-  };
-  for (const [side, container, current] of [['left', 'editor-tabs', activeFile], ['right', 'secondary-tabs', secondaryFile]] as const) {
-    get(container).replaceChildren(...[...editors].map(([path, editor]) => {
-      const view = side === 'left' ? editor : secondary.get(path);
-      if (view) view.element.hidden = path !== current;
+  const panes: readonly [PaneSide, string, string][] = [
+    ['left', 'editor-tabs', activeFile],
+    ['right', 'secondary-tabs', secondaryFile],
+  ];
+  for (const [side, container, current] of panes) {
+    const map = paneMap(side);
+    const keys = [...map.keys()];
+    get(container).replaceChildren(...keys.map((path, index) => {
+      const editor = map.get(path)!;
+      editor.element.hidden = path !== current;
       const tab = document.createElement('div');
       tab.className = 'tab' + (editor instanceof FolderPanel ? ' folder-tab' : '') + (path === current ? ' active' : '');
+      const otherSide: PaneSide = side === 'left' ? 'right' : 'left';
+      const rightKeys = keys.slice(index + 1);
+      const otherKeys = keys.filter((k) => k !== path);
       tab.oncontextmenu = (event) => menu(event, [
-        ...(editor instanceof FolderPanel ? [{ label: 'Refresh folder', action: () => (view as FolderPanel || editor).refresh() }] : [
-          { label: 'Save', hint: 'Ctrl/⌘+S', action: () => void (view as EditorPanel || editor).save() },
+        ...(editor instanceof FolderPanel ? [{ label: 'Refresh folder', action: () => editor.refresh() }] : [
+          { label: 'Save', hint: 'Ctrl/⌘+S', action: () => void editor.save() },
         ]),
-        { label: 'Open in other pane', action: () => { splitOpen = true; if (side === 'left') secondaryFile = path; else activeFile = path; renderEditors(); } },
-        { label: 'Close', action: () => close(path) },
+        { label: 'Open in other pane', action: () => {
+          splitOpen = true;
+          cloneIntoPane(path, otherSide);
+          if (otherSide === 'right') secondaryFile = path; else activeFile = path;
+          focusedPane = otherSide;
+          renderEditors();
+        } },
+        ...(keys.length > 1 || splitOpen ? [{ label: 'Move to other pane', action: () => {
+          splitOpen = true;
+          cloneIntoPane(path, otherSide);
+          if (otherSide === 'right') secondaryFile = path; else activeFile = path;
+          focusedPane = otherSide;
+          closeTab(side, path, true);
+          collapseEmptyPane();
+          renderEditors();
+        } }] : []),
+        { label: 'Close', action: () => closeTab(side, path) },
+        ...(otherKeys.length ? [{ label: 'Close Others', action: () => closeMultiple(side, otherKeys) }] : []),
+        ...(rightKeys.length ? [{ label: 'Close to the Right', action: () => closeMultiple(side, rightKeys) }] : []),
       ]);
       tab.append(button((editor.dirty ? '● ' : '') + (editor instanceof FolderPanel ? editor.label : path.split('/').pop()), () => {
         focusedPane = side; if (side === 'left') activeFile = path; else secondaryFile = path; renderEditors();
-      }, path), button('×', () => close(path), 'Close file'));
+      }, path), button('×', () => closeTab(side, path), 'Close file'));
       return tab;
     }));
-    const split = button('◫', () => { splitOpen = !splitOpen; if (splitOpen && !secondaryFile) secondaryFile = activeFile; if (!splitOpen) focusedPane = 'left'; renderEditors(); }, splitOpen ? 'Close the second editor' : 'Split the editor in two');
+    const split = button('◫', () => {
+      if (!splitOpen) {
+        splitOpen = true;
+        if (activeFile && cloneIntoPane(activeFile, 'right')) secondaryFile = activeFile;
+        focusedPane = 'right';
+      } else {
+        mergeRightIntoLeft();
+      }
+      renderEditors();
+    }, splitOpen ? 'Close the second editor' : 'Split the editor in two');
     split.className = 'editor-split-toggle'; split.setAttribute('aria-label', splitOpen ? 'Close the second editor' : 'Split the editor in two');
     get(container).append(split);
   }
@@ -193,28 +293,32 @@ editorDivider.onpointerdown = (event) => {
   const end = () => { shield.remove(); editorDivider.onpointermove = null; localStorage.setItem(workspaceKey('editor-ratio'), String(splitRatio)); };
   editorDivider.onpointerup = end; editorDivider.onpointercancel = end;
 };
-async function openFile(path: string) {
+async function openFile(path: string, side: PaneSide = splitOpen && focusedPane === 'right' ? 'right' : 'left') {
   try {
-    if (!editors.has(path)) {
+    const target = paneMap(side);
+    if (!target.has(path) && !cloneIntoPane(path, side)) {
       const data = isImage(path) ? { path, content: '', revision: '' } : await api<FileContent>('/api/file?path=' + encodeURIComponent(path));
       const panel: EditorPanel = new EditorPanel(data, () => syncEditor(path, panel), status);
-      editors.set(path, panel);
-      get('editor-content').append(panel.element);
+      target.set(path, panel);
+      paneContent(side).append(panel.element);
     }
-    if (splitOpen && focusedPane === 'right') secondaryFile = path; else activeFile = path;
+    if (side === 'right') secondaryFile = path; else activeFile = path;
+    focusedPane = side;
     visibility.editor = true;
     renderEditors();
     layout();
   } catch (error) { status((error as Error).message); }
 }
-function openFolder(directory: string) {
+function openFolder(directory: string, side: PaneSide = splitOpen && focusedPane === 'right' ? 'right' : 'left') {
   const key = 'folder:' + directory;
-  if (!editors.has(key)) {
+  const target = paneMap(side);
+  if (!target.has(key)) {
     const panel = new FolderPanel(directory, (path) => void openFile(path), renderEditors, status);
-    editors.set(key, panel);
-    get('editor-content').append(panel.element);
+    target.set(key, panel);
+    paneContent(side).append(panel.element);
   }
-  if (splitOpen && focusedPane === 'right') secondaryFile = key; else activeFile = key;
+  if (side === 'right') secondaryFile = key; else activeFile = key;
+  focusedPane = side;
   visibility.editor = true;
   renderEditors();
   layout();
@@ -260,14 +364,26 @@ async function refresh() {
 async function start(savedVisibility={...visibility}) {
   try {
     const savedTabs = JSON.parse(localStorage.getItem(workspaceKey('editor-tabs')) || '[]');
+    const savedSecondaryTabs = JSON.parse(localStorage.getItem(workspaceKey('secondary-tabs')) || '[]');
     const savedSecondary = localStorage.getItem(workspaceKey('secondary-file'));
     const savedActive = localStorage.getItem(workspaceKey('active-file'));
     for (const tab of Array.isArray(savedTabs) ? savedTabs : []) {
-      if (typeof tab.folder === 'string') openFolder(tab.folder);
-      else if (typeof tab.file === 'string') await openFile(tab.file);
+      if (typeof tab.folder === 'string') openFolder(tab.folder, 'left');
+      else if (typeof tab.file === 'string') await openFile(tab.file, 'left');
     }
-    if (savedActive && editors.has(savedActive)) { activeFile = savedActive; renderEditors(); }
-    if (savedSecondary && editors.has(savedSecondary)) secondaryFile = savedSecondary;
+    if (splitOpen) {
+      const rightList = Array.isArray(savedSecondaryTabs) && savedSecondaryTabs.length
+        ? savedSecondaryTabs
+        : savedSecondary ? [savedSecondary.startsWith('folder:') ? { folder: savedSecondary.slice(7) } : { file: savedSecondary }] : [];
+      for (const tab of rightList) {
+        if (typeof tab.folder === 'string') openFolder(tab.folder, 'right');
+        else if (typeof tab.file === 'string') await openFile(tab.file, 'right');
+      }
+    }
+    if (savedActive && editors.has(savedActive)) activeFile = savedActive;
+    if (savedSecondary && secondary.has(savedSecondary)) secondaryFile = savedSecondary;
+    if (splitOpen && secondary.size === 0) splitOpen = false;
+    focusedPane = 'left';
     renderEditors();
     const health = await api<{ hostname: string }>('/api/health');
     showMachine(health.hostname);
@@ -356,7 +472,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('beforeunload', (event) => {
-  if ([...editors.values()].some((editor) => editor.dirty)) { event.preventDefault(); event.returnValue = ''; }
+  if ([...editors.values(), ...secondary.values()].some((editor) => editor.dirty)) { event.preventDefault(); event.returnValue = ''; }
 });
 localChannel.start();
 layout();
