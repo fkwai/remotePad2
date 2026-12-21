@@ -169,6 +169,8 @@ test('failed boot reconnect retains saved file tabs and can retry from the same 
  await expect(page.locator('#status')).toContainText('Test reconnect failed');
  expect(await page.evaluate(()=>localStorage.getItem('rp2.retry-cloud.window.retry-window.editor-tabs'))).toBe(JSON.stringify([{file}]));
  fail=false;await page.getByRole('button',{name:'RemotePad2',exact:true}).click();await page.getByRole('button',{name:'Refresh workspace',exact:true}).click();
+ await expect(page.locator('.editor-body:not([hidden]) .code-view')).toContainText('x <- 42');
+ await page.locator('.editor-body:not([hidden])').getByRole('button',{name:'Show source'}).click();
  await expect(page.getByRole('textbox',{name:'File content'})).toHaveValue('x <- 42\n');
  await expect(page.locator('#terminal-tabs .tab.active')).toContainText(shell.id.slice(0,6));expect(connects).toBe(2);
  await expect(page.locator('#sessions-index .error')).toBeEmpty();

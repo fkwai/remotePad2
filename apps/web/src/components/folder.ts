@@ -14,11 +14,12 @@ export class FolderPanel {
   private currentGit = false;
   private listing = document.createElement('div');
   private address = document.createElement('input');
-  private details = false;
+  private details = true;
   private selected = new Set<string>();
   private anchor = -1;
   private entries: FileEntry[] = [];
   private generation = 0;
+  private downloadBtn?: HTMLButtonElement;
   get path() { return this.current; }
   refresh() { void this.load(this.current); }
   constructor(directory: string, private open: (path: string) => void, private changed: () => void,
@@ -35,9 +36,12 @@ export class FolderPanel {
     const up = button('↑', () => void this.load(this.current.split('/').slice(0, -1).join('/') || '/'), 'Parent directory');
     const newFile = iconControl(button('', () => void this.createEntry('file')), 'New file', 'new-file');
     const newFolder = iconControl(button('', () => void this.createEntry('directory')), 'New folder', 'new-folder');
+    const downloadBtn = iconControl(button('', () => void this.downloadSelected()), 'Download selected files', 'download');
+    downloadBtn.disabled = true;
+    this.downloadBtn = downloadBtn;
     const refresh = iconControl(button('', () => this.refresh()), 'Refresh folder', 'refresh');
-    toolbar.append(up, this.address, newFile, newFolder, icons, details, refresh);
-    for (const control of [up, newFile, newFolder, icons, details, refresh]) control.type = 'button';
+    toolbar.append(up, this.address, newFile, newFolder, downloadBtn, icons, details, refresh);
+    for (const control of [up, newFile, newFolder, downloadBtn, icons, details, refresh]) control.type = 'button';
     this.listing.className = 'folder-items';
     this.listing.onclick = (event) => { if (event.target === this.listing) { this.selected.clear(); this.updateSelection(); } };
     this.listing.oncontextmenu = (event) => {
@@ -79,10 +83,20 @@ export class FolderPanel {
     this.element.querySelector('[aria-label="Icons"]')?.setAttribute('aria-pressed', String(!this.details));
     this.element.querySelector('[aria-label="Details"]')?.setAttribute('aria-pressed', String(this.details));
   }
+  private selectedFiles() {
+    return this.entries.filter((entry) => !entry.directory && this.selected.has(entry.path));
+  }
+  private async downloadSelected() {
+    for (const file of this.selectedFiles()) {
+      try { await downloadFile(file.path); }
+      catch (error) { this.status((error as Error).message); break; }
+    }
+  }
   private updateSelection() {
     for (const row of Array.from(this.listing.querySelectorAll<HTMLElement>('.folder-item'))) {
       const selected = this.selected.has(row.dataset.path || ''); row.classList.toggle('selected', selected); row.setAttribute('aria-selected', String(selected));
     }
+    if (this.downloadBtn) this.downloadBtn.disabled = this.selectedFiles().length === 0;
   }
   private async load(directory: string) {
     const generation = ++this.generation;
@@ -122,9 +136,10 @@ export class FolderPanel {
         row.onkeydown = (event) => { if (event.key === 'Enter') { event.preventDefault(); open(); } };
         row.oncontextmenu = (event) => {
           if (!this.selected.has(entry.path)) { this.selected = new Set([entry.path]); this.updateSelection(); }
+          const filesToDownload = this.selectedFiles();
           menu(event, [
             { label: 'Open', hint: 'Dbl-click / Enter', action: open },
-            ...(!entry.directory ? [{ label: 'Download', action: () => void downloadFile(entry.path).catch((err) => this.status((err as Error).message)) }] : []),
+            ...(filesToDownload.length ? [{ label: filesToDownload.length > 1 ? `Download (${filesToDownload.length})` : 'Download', action: () => void this.downloadSelected() }] : []),
             { label: 'Copy full path', action: () => void copyText(entry.path) },
             ...(entry.directory ? [
               { label: 'New file…', action: () => void this.createEntry('file', entry.path) },
@@ -137,6 +152,7 @@ export class FolderPanel {
         };
         this.listing.append(row);
       }
+      this.updateSelection();
       this.updateMode();
     } catch (error) { this.status((error as Error).message); }
   }

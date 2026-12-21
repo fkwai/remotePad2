@@ -44,11 +44,10 @@ Terminal-first web workbench, developed in this repository on dev.
   and Terminal have their own tabs. Drag the three separators to resize; hiding
   a panel preserves its geometry, including across reloads.
 - Editor defaults to rendered Markdown/HTML, images, JSON/JSONL, CSV/TSV, logs,
-  and syntax-highlighted code files (.py, .js/.ts, .go, .rs, .sh, .c/.cpp, .swift,
-  .java, .css, .sql, .yml/.toml, etc.) with line numbers. A compact top path bar
-  displays the full file path with one-click copy. The bottom-left </> status
-  button switches source/rendered (Ctrl/⌘+L); Save exists only in context menus /
-  Ctrl/⌘+S. Code uses a 12px font. The tab-strip ◫ opens a draggable second editor,
+  and syntax-highlighted Go, JS/TS, Python, and R code files (.go, .js/.ts/.jsx/.tsx,
+  .py, .r/.R) with line numbers. A compact top path bar displays the full file path
+  with one-click copy. The bottom-left </> status button switches source/rendered
+  (Ctrl/⌘+L); Save exists only in context menus / Ctrl/⌘+S. Code uses a 12px font. The tab-strip ◫ opens a draggable second editor,
   with shared dirty buffers and saves across panes; split state/ratio are restored.
   Markdown/HTML use opaque sandbox frames. Preview capability paths preserve
   relative assets locally and through SSH without allowing sandbox access to
@@ -82,9 +81,10 @@ Terminal-first web workbench, developed in this repository on dev.
   Tree rows keep their DOM identity: click toggles immediately; the second
   click ensures expansion and opens Explorer without any click-delay timer.
   Each directory, including the root, has independent ◆ Repo / ★ Favorite toggles.
-- Explorer items select on click (Ctrl/Cmd toggles, Shift selects a range),
-  open on double-click / right-click Open / Enter; Icons/Details toggle the
-  listing with file size and modification time. Folder tabs have a Refresh menu.
+- Explorer defaults to Details list view (with Icons toggle), selects on click
+  (Ctrl/Cmd toggles, Shift selects a range), opens on double-click / right-click
+  Open / Enter, and supports toolbar + right-click Download (including multi-file
+  selection), New file, New folder, Copy full path, and Refresh.
 - Terminal readiness/reconnection never steals focus from file/editor inputs.
 - Event channel (/ws/channel, proxied via /ws/ssh/:host/channel for remote
   targets): replaces periodic frontend polling with push events for session
