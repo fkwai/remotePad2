@@ -39,6 +39,12 @@ let splitRatio = Number(localStorage.getItem(workspaceKey('editor-ratio'))) || 0
 const secondary = new Map<string, EditorPanel | FolderPanel>();
 get('primary-editor').onpointerdown = () => { if (focusedPane !== 'left') { focusedPane = 'left'; renderEditors(); } };
 get('secondary-editor').onpointerdown = () => { if (focusedPane !== 'right') { focusedPane = 'right'; renderEditors(); } };
+window.addEventListener('blur', () => {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLIFrameElement)) return;
+  const side: PaneSide | null = get('secondary-editor').contains(active) ? 'right' : get('primary-editor').contains(active) ? 'left' : null;
+  if (side && focusedPane !== side) { focusedPane = side; renderEditors(); }
+});
 let sessionList: SessionInfo[] = [];
 const attention = new Map<string, SessionAttention>();
 const baseTitle = sshTarget ? `${sshTarget} · RemotePad2` : 'RemotePad2';

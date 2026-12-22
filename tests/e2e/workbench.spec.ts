@@ -170,7 +170,7 @@ test('editor uses bottom source toggle, menu save and shared editable split pane
   await expect(page.locator('#secondary-editor')).toBeVisible();
   await expect(page.frameLocator('#editor-content iframe').getByRole('heading')).toHaveText('Edited on right');
   // Independent split panes + Close to the Right / Close Others
-  await page.locator('#secondary-editor').click();
+  await page.locator('#secondary-tabs .tab').first().click();
   await row(page, 'data.csv').locator('.tree-name').click();
   await expect(page.locator('#secondary-tabs .tab')).toHaveCount(2);
   await expect(page.locator('#editor-tabs .tab')).toHaveCount(1);
