@@ -82,6 +82,7 @@ async function connect(input:string,job:{session:Session;dir?:string;cancelled:b
     });
     const archive=dir+'/backend.tar',packed=dir+'/packed',packScript=dir+'/package.sh';
     const packageFiles=['package.json','pnpm-lock.yaml','pnpm-workspace.yaml','tsconfig.json','apps/server/src','apps/server/scripts','apps/server/package.json','apps/server/tsconfig.json','packages/protocol'];
+    const tarFlags=process.platform==='darwin'?['--no-xattrs']:[];
     await writeFile(packScript,`#!/bin/bash
 umask 077
 set -eu
@@ -90,7 +91,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'code=$?; printf "%s\\n" "$code" > ${displayCommand([packed])}' EXIT
 export COPYFILE_DISABLE=1
-${displayCommand(['tar','-cf',archive,'-C',root,...packageFiles])}
+${displayCommand(['tar',...tarFlags,'-cf',archive,'-C',root,...packageFiles])}
 `,{mode:0o700});
     if(job.cancelled || !job.session.info.alive)throw new Error('Connection terminal was closed.');
     job.session.process.write(displayCommand(['/bin/bash','-x',packScript])+'\r');
@@ -99,11 +100,12 @@ ${displayCommand(['tar','-cf',archive,'-C',root,...packageFiles])}
     const bundle=await readFile(archive);
     const revision=createHash('sha256').update(bundle).digest('hex').slice(0,20);
     const runtime=remoteRuntime(revision);
-    if(goWorker) await run('tar',['-rf',archive,'-C',dir,goWorker.name],{timeout:15000});
-    if((await stat(archive)).size>32*1024*1024)throw new Error('Backend bundle exceeds 32 MB.');
+    if(goWorker) await run('tar',[...tarFlags,'-rf',archive,'-C',dir,goWorker.name],{timeout:15000});
+    const archiveSize=(await stat(archive)).size;
+    if(archiveSize>32*1024*1024)throw new Error('Backend bundle exceeds 32 MB.');
     const install=`"$HOME/${runtime.install}"`;
     const bootstrap=`
-    set -eux
+    set -eu
     umask 077
     echo REMOTEPAD2_PHASE=Checking\ remote\ backend >&2
     export PATH="$HOME/.local/bin:$HOME/.local/share/pnpm:/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -153,10 +155,40 @@ ${displayCommand(['tar','-cf',archive,'-C',root,...packageFiles])}
     // Keep Unix socket paths short under /tmp to stay within macOS's 104-byte sun_path limit.
     const tunnel=await mkdtemp('/tmp/rp2-ssh-');
     transport={input,dir:tunnel,socket:tunnel+'/api.sock',control:tunnel+'/control.sock'};
-    const output=dir+'/bootstrap.out',result=dir+'/result',script=dir+'/connect.sh';
+    const output=dir+'/bootstrap.out',result=dir+'/result',script=dir+'/connect.sh',streamer=dir+'/stream.mjs';
+    await writeFile(streamer,`import { createReadStream, statSync } from 'node:fs';
+const file = process.argv[2];
+const total = statSync(file).size || 1;
+const started = Date.now();
+let sent = 0, lastAt = started, lastPct = -1;
+const fmtMb = (n) => (n / 1048576).toFixed(1);
+const report = (force = false) => {
+  const now = Date.now();
+  const pct = Math.min(100, Math.round((sent * 100) / total));
+  if (!force && (now - lastAt < 500 || pct === lastPct)) return;
+  const elapsed = Math.max(0.1, (now - started) / 1000);
+  const rate = sent / elapsed;
+  const speed = rate >= 1048576 ? (rate / 1048576).toFixed(1) + ' MB/s' : Math.round(rate / 1024) + ' KB/s';
+  process.stderr.write(\`REMOTEPAD2_PHASE=Uploading backend (\${pct}% · \${fmtMb(sent)}/\${fmtMb(total)} MB · \${speed})\\n\`);
+  lastAt = now; lastPct = pct;
+};
+process.stdout.on('error', (err) => { process.exit(err && err.code === 'EPIPE' ? 0 : 1); });
+const src = createReadStream(file, { highWaterMark: 65536 });
+src.on('data', (chunk) => {
+  sent += chunk.length;
+  if (!process.stdout.write(chunk)) {
+    src.pause();
+    process.stdout.once('drain', () => { report(); src.resume(); });
+  } else {
+    report();
+  }
+});
+src.on('end', () => { report(true); process.stdout.end(); });
+src.on('error', () => process.exit(1));
+`,{mode:0o700});
     const ssh=displayCommand(['ssh',...common,...options,'-o','ControlMaster=no','-o','ControlPath=none','-o','ClearAllForwardings=yes','--',host,bootstrap]);
-    const probe=goWorker ? displayCommand(['ssh',...common,...options,'-o','ControlMaster=no','-o','ControlPath=none','-o','ClearAllForwardings=yes','--',host,'set -eux\n'+goBootstrap(goWorker.name,runtime.channel,goWorker.revision,true)]) : undefined;
-    const upload=`echo 'REMOTEPAD2_PHASE=Uploading backend'\n${ssh} < ${displayCommand([archive])} | tee ${displayCommand([output])}`;
+    const probe=goWorker ? displayCommand(['ssh',...common,...options,'-o','ControlMaster=no','-o','ControlPath=none','-o','ClearAllForwardings=yes','--',host,'set -eu\n'+goBootstrap(goWorker.name,runtime.channel,goWorker.revision,true)]) : undefined;
+    const upload=`echo 'REMOTEPAD2_PHASE=Uploading backend (0% · 0.0/${(archiveSize/1048576).toFixed(1)} MB)'\n${displayCommand([process.execPath,streamer,archive])} | ${ssh} | tee ${displayCommand([output])}`;
     const prepare=probe ? `if ${probe} </dev/null | tee ${displayCommand([output])}; then
   :
 else
