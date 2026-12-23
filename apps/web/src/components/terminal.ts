@@ -5,6 +5,7 @@ import type { TerminalEvent, TerminalInput } from '@remotepad2/protocol';
 
 export class TerminalPanel {
   readonly element = document.createElement('div');
+  private host = document.createElement('div');
   private terminal = new Terminal({
     cursorBlink: true, fontSize: 14, fontFamily: 'Menlo, Consolas, monospace',
     scrollback: 5000, theme: { background: '#151719', foreground: '#dee3e7', cursor: '#a6d3b4' },
@@ -17,15 +18,18 @@ export class TerminalPanel {
   constructor(id: string, status: (value: string) => void, local = false) {
     this.element.className = 'terminal-body';
     this.element.setAttribute('aria-label', 'Terminal');
+    this.host.className = 'terminal-host';
+    this.element.append(this.host);
     this.terminal.loadAddon(this.fit);
-    this.terminal.open(this.element);
+    this.terminal.open(this.host);
     const resize = () => {
-      if (!this.element.clientWidth || !this.element.clientHeight) return;
+      if (this.disposed || !this.host.clientWidth || !this.host.clientHeight) return;
       this.fit.fit();
       this.send({ type: 'resize', cols: this.terminal.cols, rows: this.terminal.rows });
     };
     this.observer = new ResizeObserver(resize);
-    this.observer.observe(this.element);
+    this.observer.observe(this.host);
+    void document.fonts?.ready.then(resize);
     this.terminal.onData((data) => this.send({ type: 'input', data }));
     const connect = () => {
       status('Connecting…');

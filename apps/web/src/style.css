@@ -23,8 +23,9 @@ input { width: 100%; background: #202428; border: 1px solid #41494f; color: inhe
 .tab { display: flex; white-space: nowrap; }
 .tab.active { box-shadow: inset 0 -2px #a6d3b4; background: #202428; }
 .session-row.active { color: #a6d3b4; }
-.panel-content { flex: 1; min-height: 0; position: relative; }
-.terminal-body { position: absolute; inset: 0; padding: 10px 8px 4px; }
+.panel-content { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.terminal-body { position: absolute; inset: 0; padding: 8px 8px 10px; overflow: hidden; }
+.terminal-host { width: 100%; height: 100%; overflow: hidden; }
 .editor-body { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .editor-toolbar { padding: 4px; border-bottom: 1px solid #2c3034; font-size: 12px; }
 .editor-body textarea { resize: none; flex: 1; width: 100%; border: 0; outline: 0; padding: 14px; background: #191c1f; color: #dee3e7; font: 14px/1.6 Menlo, monospace; tab-size: 2; }
