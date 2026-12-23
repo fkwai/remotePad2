@@ -82,44 +82,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let size = NSSize(width: 18, height: 18)
     let isDev = channel == "dev"
     let image = NSImage(size: size, flipped: false) { _ in
-      let color = NSColor.labelColor.withAlphaComponent(alive ? 1.0 : 0.45)
+      let color = NSColor.labelColor.withAlphaComponent(alive ? 1.0 : 0.42)
       color.setStroke()
       color.setFill()
 
-      let frame = NSBezierPath(roundedRect: NSRect(x: 1.5, y: 2.5, width: 15.0, height: 13.0), xRadius: 3.2, yRadius: 3.2)
-      frame.lineWidth = 1.5
-      frame.stroke()
-
-      let chevron = NSBezierPath()
-      chevron.move(to: NSPoint(x: 4.8, y: 11.3))
-      chevron.line(to: NSPoint(x: 7.6, y: 9.0))
-      chevron.line(to: NSPoint(x: 4.8, y: 6.7))
-      chevron.lineWidth = 1.5
-      chevron.lineCapStyle = .round
-      chevron.lineJoinStyle = .round
-      chevron.stroke()
-
-      let bar = NSBezierPath()
-      bar.move(to: NSPoint(x: 9.1, y: 6.7))
-      bar.line(to: NSPoint(x: 12.6, y: 6.7))
-      bar.lineWidth = 1.5
-      bar.lineCapStyle = .round
-      bar.stroke()
-
+      // Bento workbench layout (left files rail + right editor/terminal panes)
+      // Release (main): solid filled tiles; Dev (dev): crisp wireframe tiles + corner dot
       if isDev {
-        // Dev badge: crisp hollow circle in the top-right corner
-        let ring = NSBezierPath(ovalIn: NSRect(x: 11.1, y: 10.2, width: 3.0, height: 3.0))
-        ring.lineWidth = alive ? 1.3 : 0.9
-        ring.stroke()
-      } else {
-        // Release badge: solid rounded square when alive
-        let mark = NSBezierPath(roundedRect: NSRect(x: 11.3, y: 10.4, width: 2.6, height: 2.6), xRadius: 0.7, yRadius: 0.7)
-        if alive {
-          mark.fill()
-        } else {
-          mark.lineWidth = 1.0
-          mark.stroke()
+        let leftPane = NSBezierPath(roundedRect: NSRect(x: 2.0, y: 3.0, width: 3.8, height: 12.0), xRadius: 1.1, yRadius: 1.1)
+        let topRight = NSBezierPath(roundedRect: NSRect(x: 7.4, y: 9.8, width: 8.6, height: 5.2), xRadius: 1.1, yRadius: 1.1)
+        let bottomRight = NSBezierPath(roundedRect: NSRect(x: 7.4, y: 3.0, width: 8.6, height: 5.2), xRadius: 1.1, yRadius: 1.1)
+        for pane in [leftPane, topRight, bottomRight] {
+          pane.lineWidth = 1.25
+          pane.stroke()
         }
+        let devDot = NSBezierPath(ovalIn: NSRect(x: 12.4, y: 11.4, width: 2.0, height: 2.0))
+        devDot.fill()
+      } else {
+        let leftPane = NSBezierPath(roundedRect: NSRect(x: 1.5, y: 2.5, width: 4.5, height: 13.0), xRadius: 1.4, yRadius: 1.4)
+        let topRight = NSBezierPath(roundedRect: NSRect(x: 7.5, y: 9.75, width: 9.0, height: 5.75), xRadius: 1.4, yRadius: 1.4)
+        let bottomRight = NSBezierPath(roundedRect: NSRect(x: 7.5, y: 2.5, width: 9.0, height: 5.75), xRadius: 1.4, yRadius: 1.4)
+        leftPane.fill()
+        topRight.fill()
+        bottomRight.fill()
       }
       return true
     }
