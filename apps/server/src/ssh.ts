@@ -114,7 +114,7 @@ ${displayCommand(['tar',...tarFlags,'-cf',archive,'-C',root,...packageFiles])}
     if(archiveSize>32*1024*1024)throw new Error('Backend bundle exceeds 32 MB.');
     const install=`"$HOME/${runtime.install}"`;
     const bootstrap=`
-    set -eu
+    set -eux
     umask 077
     echo REMOTEPAD2_PHASE=Checking\ remote\ backend >&2
     export PATH="$HOME/.local/bin:$HOME/.local/share/pnpm:/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -178,7 +178,7 @@ const report = (force = false) => {
   const elapsed = Math.max(0.1, (now - started) / 1000);
   const rate = sent / elapsed;
   const speed = rate >= 1048576 ? (rate / 1048576).toFixed(1) + ' MB/s' : Math.round(rate / 1024) + ' KB/s';
-  process.stderr.write(\`REMOTEPAD2_PHASE=Uploading backend (\${pct}% · \${fmtMb(sent)}/\${fmtMb(total)} MB · \${speed})\\n\`);
+  process.stderr.write(\`[RemotePad2] Uploading backend: \${pct}% (\${fmtMb(sent)} / \${fmtMb(total)} MB · \${speed})\\n\`);
   lastAt = now; lastPct = pct;
 };
 process.stdout.on('error', (err) => { process.exit(err && err.code === 'EPIPE' ? 0 : 1); });
@@ -196,8 +196,8 @@ src.on('end', () => { report(true); process.stdout.end(); });
 src.on('error', () => process.exit(1));
 `,{mode:0o700});
     const ssh=displayCommand(['ssh',...common,...options,'-o','ControlMaster=no','-o','ControlPath=none','-o','ClearAllForwardings=yes','--',host,bootstrap]);
-    const probe=goWorker ? displayCommand(['ssh',...common,...options,'-o','ControlMaster=no','-o','ControlPath=none','-o','ClearAllForwardings=yes','--',host,'set -eu\n'+goBootstrap(goWorker.name,runtime.channel,goWorker.revision,true)]) : undefined;
-    const upload=`echo 'REMOTEPAD2_PHASE=Uploading backend (0% · 0.0/${(archiveSize/1048576).toFixed(1)} MB)'\n${displayCommand([process.execPath,streamer,archive])} | ${ssh} | tee ${displayCommand([output])}`;
+    const probe=goWorker ? displayCommand(['ssh',...common,...options,'-o','ControlMaster=no','-o','ControlPath=none','-o','ClearAllForwardings=yes','--',host,'set -eux\n'+goBootstrap(goWorker.name,runtime.channel,goWorker.revision,true)]) : undefined;
+    const upload=`echo 'REMOTEPAD2_PHASE=Uploading backend'\necho '[RemotePad2] Uploading backend (0% · 0.0 / ${(archiveSize/1048576).toFixed(1)} MB)' >&2\n${displayCommand([process.execPath,streamer,archive])} | ${ssh} | tee ${displayCommand([output])}`;
     const prepare=probe ? `if ${probe} </dev/null | tee ${displayCommand([output])}; then
   :
 else
