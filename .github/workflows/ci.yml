@@ -83,12 +83,15 @@ jobs:
 
   publish-macos:
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    needs: verify
+    needs: [verify, publish-worker]
     runs-on: macos-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker-binaries
       - uses: pnpm/action-setup@v4
         with:
           version: 10.15.0
@@ -96,7 +99,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Build macOS standalone runtime and menu bar app
+      - name: Build macOS Dev standalone runtime and menu bar app
         run: |
           pnpm install --frozen-lockfile
           pnpm build
@@ -105,6 +108,8 @@ jobs:
           commit="$(git rev-parse --short HEAD)"
           full="$(git rev-parse HEAD)"
           version="$(node -p 'require("./package.json").version')"
+          worker_tree="$(git rev-parse HEAD:apps/worker)"
+          worker_sha="$(shasum -a 256 worker-binaries.tar.gz | awk '{print $1}')"
           node -e '
             const fs = require("node:fs");
             fs.writeFileSync("release.json", JSON.stringify({
@@ -113,36 +118,39 @@ jobs:
               commit: process.argv[2],
               fullCommit: process.argv[3],
               builtAt: new Date().toISOString(),
+              worker: {
+                tag: "worker-" + process.argv[4],
+                sourceTree: process.argv[4],
+                sha256: process.argv[5],
+              },
             }, null, 2) + "\n");
-          ' "$version" "$commit" "$full"
-          mkdir -p dist-macos/RemotePad2.app/Contents/MacOS
+          ' "$version" "$commit" "$full" "$worker_tree" "$worker_sha"
+          mkdir -p "dist-macos/RemotePad2 Dev.app/Contents/MacOS"
           export COPYFILE_DISABLE=1
           tar -czf dist-macos/remotepad2-macos-arm64.tar.gz \
             release.json package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json worker-release.json \
             scripts/service.mjs apps/server apps/web/dist packages/protocol node_modules
-          swiftc -O -target arm64-apple-macos13.0 -framework AppKit apps/macos/MenuBar.swift -o dist-macos/RemotePad2-arm64
-          swiftc -O -target x86_64-apple-macos13.0 -framework AppKit apps/macos/MenuBar.swift -o dist-macos/RemotePad2-x86_64
-          lipo -create dist-macos/RemotePad2-arm64 dist-macos/RemotePad2-x86_64 -output dist-macos/RemotePad2.app/Contents/MacOS/RemotePad2
-          rm -f dist-macos/RemotePad2-arm64 dist-macos/RemotePad2-x86_64
+          swiftc -O -target arm64-apple-macos13.0 -framework AppKit apps/macos/MenuBar.swift -o dist-macos/RemotePad2Dev-arm64
+          swiftc -O -target x86_64-apple-macos13.0 -framework AppKit apps/macos/MenuBar.swift -o dist-macos/RemotePad2Dev-x86_64
+          lipo -create dist-macos/RemotePad2Dev-arm64 dist-macos/RemotePad2Dev-x86_64 -output "dist-macos/RemotePad2 Dev.app/Contents/MacOS/RemotePad2Dev"
+          rm -f dist-macos/RemotePad2Dev-arm64 dist-macos/RemotePad2Dev-x86_64
           node --input-type=module -e '
             import { writeFileSync } from "node:fs";
             import { renderInfoPlist } from "./scripts/macos-app.mjs";
             const xml = renderInfoPlist({
               mode: "standalone",
+              channel: "dev",
               githubRepo: process.env.GITHUB_REPOSITORY || "fkwai/remotePad2",
-              releaseTag: "dev-macos",
               envPath: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-              port: 6020,
-              lane: "dev",
               version: process.argv[1],
             });
-            writeFileSync("dist-macos/RemotePad2.app/Contents/Info.plist", xml);
+            writeFileSync("dist-macos/RemotePad2 Dev.app/Contents/Info.plist", xml);
           ' "$version"
-          plutil -lint dist-macos/RemotePad2.app/Contents/Info.plist
-          codesign --force --deep --sign - dist-macos/RemotePad2.app
-          ditto -c -k --sequesterRsrc --keepParent dist-macos/RemotePad2.app dist-macos/RemotePad2-macos-arm64.zip
+          plutil -lint "dist-macos/RemotePad2 Dev.app/Contents/Info.plist"
+          codesign --force --deep --sign - "dist-macos/RemotePad2 Dev.app"
+          ditto -c -k --sequesterRsrc --keepParent "dist-macos/RemotePad2 Dev.app" dist-macos/RemotePad2-Dev-macos-arm64.zip
           runtime_sha="$(shasum -a 256 dist-macos/remotepad2-macos-arm64.tar.gz | awk '{print $1}')"
-          app_sha="$(shasum -a 256 dist-macos/RemotePad2-macos-arm64.zip | awk '{print $1}')"
+          app_sha="$(shasum -a 256 dist-macos/RemotePad2-Dev-macos-arm64.zip | awk '{print $1}')"
           node -e '
             const fs = require("node:fs");
             fs.writeFileSync("dist-macos/manifest.json", JSON.stringify({
@@ -152,8 +160,9 @@ jobs:
               fullCommit: process.argv[3],
               runtimeAsset: "remotepad2-macos-arm64.tar.gz",
               runtimeSha256: process.argv[4],
-              appAsset: "RemotePad2-macos-arm64.zip",
+              appAsset: "RemotePad2-Dev-macos-arm64.zip",
               appSha256: process.argv[5],
+              appBundleName: "RemotePad2 Dev.app",
             }, null, 2) + "\n");
           ' "$version" "$commit" "$full" "$runtime_sha" "$app_sha"
       - name: Publish rolling dev-macos prerelease
@@ -163,28 +172,31 @@ jobs:
           if gh release view dev-macos >/dev/null 2>&1; then
             gh release upload dev-macos \
               dist-macos/remotepad2-macos-arm64.tar.gz \
-              dist-macos/RemotePad2-macos-arm64.zip \
+              dist-macos/RemotePad2-Dev-macos-arm64.zip \
               dist-macos/manifest.json --clobber
             gh release edit dev-macos --target "$GITHUB_SHA" \
               --notes "Rolling dev macOS standalone bundle ($(git rev-parse --short HEAD))."
           else
             gh release create dev-macos \
               dist-macos/remotepad2-macos-arm64.tar.gz \
-              dist-macos/RemotePad2-macos-arm64.zip \
+              dist-macos/RemotePad2-Dev-macos-arm64.zip \
               dist-macos/manifest.json \
               --target "$GITHUB_SHA" --prerelease --latest=false \
-              --title "RemotePad2 macOS (dev)" \
+              --title "RemotePad2 Dev macOS" \
               --notes "Rolling dev macOS standalone bundle ($(git rev-parse --short HEAD))."
           fi
 
   publish-linux:
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    needs: verify
+    needs: [verify, publish-worker]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker-binaries
       - uses: pnpm/action-setup@v4
         with:
           version: 10.15.0
@@ -201,6 +213,8 @@ jobs:
           commit="$(git rev-parse --short HEAD)"
           full="$(git rev-parse HEAD)"
           version="$(node -p 'require("./package.json").version')"
+          worker_tree="$(git rev-parse HEAD:apps/worker)"
+          worker_sha="$(sha256sum worker-binaries.tar.gz | awk '{print $1}')"
           node -e '
             const fs = require("node:fs");
             fs.writeFileSync("release.json", JSON.stringify({
@@ -209,8 +223,13 @@ jobs:
               commit: process.argv[2],
               fullCommit: process.argv[3],
               builtAt: new Date().toISOString(),
+              worker: {
+                tag: "worker-" + process.argv[4],
+                sourceTree: process.argv[4],
+                sha256: process.argv[5],
+              },
             }, null, 2) + "\n");
-          ' "$version" "$commit" "$full"
+          ' "$version" "$commit" "$full" "$worker_tree" "$worker_sha"
           mkdir -p dist-linux
           tar -czf dist-linux/remotepad2-linux-x64.tar.gz \
             release.json package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json worker-release.json \
@@ -270,3 +289,86 @@ jobs:
           gh release create "$GITHUB_REF_NAME" worker-binaries.tar.gz --verify-tag \
             --title "RemotePad2 $GITHUB_REF_NAME" --latest \
             --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+
+  publish-macos-release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [verify, publish-release]
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Build macOS Release standalone runtime and menu bar app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          rm -rf node_modules apps/web/node_modules apps/server/node_modules
+          pnpm --filter @remotepad2/server... install --frozen-lockfile
+          commit="$(git rev-parse --short HEAD)"
+          full="$(git rev-parse HEAD)"
+          version="$(node -p 'require("./package.json").version')"
+          node -e '
+            const fs = require("node:fs");
+            fs.writeFileSync("release.json", JSON.stringify({
+              version: process.argv[1],
+              channel: "main",
+              commit: process.argv[2],
+              fullCommit: process.argv[3],
+              builtAt: new Date().toISOString(),
+            }, null, 2) + "\n");
+          ' "$version" "$commit" "$full"
+          mkdir -p dist-macos/RemotePad2.app/Contents/MacOS
+          export COPYFILE_DISABLE=1
+          tar -czf dist-macos/remotepad2-macos-arm64.tar.gz \
+            release.json package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json worker-release.json \
+            scripts/service.mjs apps/server apps/web/dist packages/protocol node_modules
+          swiftc -O -target arm64-apple-macos13.0 -framework AppKit apps/macos/MenuBar.swift -o dist-macos/RemotePad2-arm64
+          swiftc -O -target x86_64-apple-macos13.0 -framework AppKit apps/macos/MenuBar.swift -o dist-macos/RemotePad2-x86_64
+          lipo -create dist-macos/RemotePad2-arm64 dist-macos/RemotePad2-x86_64 -output dist-macos/RemotePad2.app/Contents/MacOS/RemotePad2
+          rm -f dist-macos/RemotePad2-arm64 dist-macos/RemotePad2-x86_64
+          node --input-type=module -e '
+            import { writeFileSync } from "node:fs";
+            import { renderInfoPlist } from "./scripts/macos-app.mjs";
+            const xml = renderInfoPlist({
+              mode: "standalone",
+              channel: "main",
+              githubRepo: process.env.GITHUB_REPOSITORY || "fkwai/remotePad2",
+              envPath: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+              version: process.argv[1],
+            });
+            writeFileSync("dist-macos/RemotePad2.app/Contents/Info.plist", xml);
+          ' "$version"
+          plutil -lint dist-macos/RemotePad2.app/Contents/Info.plist
+          codesign --force --deep --sign - dist-macos/RemotePad2.app
+          ditto -c -k --sequesterRsrc --keepParent dist-macos/RemotePad2.app dist-macos/RemotePad2-macos-arm64.zip
+          runtime_sha="$(shasum -a 256 dist-macos/remotepad2-macos-arm64.tar.gz | awk '{print $1}')"
+          app_sha="$(shasum -a 256 dist-macos/RemotePad2-macos-arm64.zip | awk '{print $1}')"
+          node -e '
+            const fs = require("node:fs");
+            fs.writeFileSync("dist-macos/manifest.json", JSON.stringify({
+              version: process.argv[1],
+              channel: "main",
+              commit: process.argv[2],
+              fullCommit: process.argv[3],
+              runtimeAsset: "remotepad2-macos-arm64.tar.gz",
+              runtimeSha256: process.argv[4],
+              appAsset: "RemotePad2-macos-arm64.zip",
+              appSha256: process.argv[5],
+              appBundleName: "RemotePad2.app",
+            }, null, 2) + "\n");
+          ' "$version" "$commit" "$full" "$runtime_sha" "$app_sha"
+      - name: Upload macOS Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" \
+            dist-macos/remotepad2-macos-arm64.tar.gz \
+            dist-macos/RemotePad2-macos-arm64.zip \
+            dist-macos/manifest.json --clobber

@@ -291,21 +291,24 @@ Terminal-first web workbench, developed in this repository on dev.
   terminal) to reveal that exact local PTY, including after browser reload; it
   does not reconnect or start a replacement shell.
 
-- macOS residency: `pnpm service install` installs user LaunchAgent
-  `cc.remotepad2.dev` (login startup + crash recovery), serving loopback 6020
-  and ensuring the single dev backend is running. Source stays in this checkout.
-  No Git pulls or file watchers run automatically. Frontend: `pnpm build` and
-  browser refresh. Backend: explicit `pnpm service restart-backend` (ends its
-  local PTYs); `pnpm service restart` restarts only the gateway and preserves
-  backend PTYs. Logs: ~/.remotepad2/run/service*.log.
-- macOS menu bar icon: `pnpm macos install` compiles `apps/macos/MenuBar.swift`
-  with `swiftc` into `~/Applications/RemotePad2.app` (`LSUIElement=true`) and
-  installs user LaunchAgent `cc.remotepad2.menubar` (and `cc.remotepad2.dev` if
-  not yet installed). Clicking the icon checks status on demand, opens `/dev/`
-  or `/main/`, runs manual `Check & Update` (`git pull --ff-only && pnpm
-  install --frozen-lockfile && pnpm build` without killing shells), or triggers
-  explicit gateway/backend restarts. `pnpm macos uninstall` removes only the
-  menu bar app without stopping the resident service or shells.
+- macOS standalone dual-app architecture: RemotePad2 ships as two independent
+  menu bar apps from the same repo (no in-app lane switching):
+  - **RemotePad2** (Release, `main` channel): `~/Applications/RemotePad2.app`
+    (`cc.remotepad2.app`), port `6020`, runtime `~/.remotepad2/{app,run}`,
+    LaunchAgents `cc.remotepad2.main` + `cc.remotepad2.main.menubar`, updates
+    from GitHub latest `v*` release, uses pinned `worker-release.json` Go worker.
+  - **RemotePad2 Dev** (Dev, `dev` channel): `~/Applications/RemotePad2 Dev.app`
+    (`cc.remotepad2.dev.app`), port `6022`, runtime `~/.remotepad2-dev/{app,run}`,
+    LaunchAgents `cc.remotepad2.dev` + `cc.remotepad2.dev.menubar`, updates from
+    rolling `dev-macos` prerelease, auto-syncs the CI-built `worker-<sourceTree>`
+    Go worker embedded in `release.json` so remote SSH sessions pick up dev
+    worker updates without affecting Release.
+  Both apps share `~/.remotepad2/{ssh-machines.json,navigation.json,worker-downloads}`.
+  `scripts/install-macos.sh` supports `REMOTEPAD2_CHANNEL=dev` (default) and
+  `REMOTEPAD2_CHANNEL=main`. Menu bar dropdown stays minimal (`Open`, `Update`,
+  `Restart Gateway`, `Restart Backend…`, `Logs`, `Quit`); Dev shows a hollow
+  corner ring vs Release's solid square. `pnpm macos install` / `uninstall`
+  remains available for local repo development (`REMOTEPAD2_CHANNEL` selects target).
 - Linux residency & standalone install: `pnpm service install` also supports
   Linux `systemd --user` (`~/.config/systemd/user/remotepad2.service`) with the
   same `start|stop|status|restart|restart-backend` semantics (gateway restarts

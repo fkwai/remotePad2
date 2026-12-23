@@ -8,7 +8,6 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
-const appLabel = 'cc.remotepad2.menubar';
 
 export const xmlEscape = (value) =>
   String(value)
@@ -17,46 +16,92 @@ export const xmlEscape = (value) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 
+export function appDefaults(channel = 'dev') {
+  if (channel === 'main') {
+    return {
+      appName: 'RemotePad2',
+      executableName: 'RemotePad2',
+      bundleId: 'cc.remotepad2.app',
+      agentLabel: 'cc.remotepad2.main.menubar',
+      serviceLabel: 'cc.remotepad2.main',
+      port: 6020,
+      appDir: '~/.remotepad2/app',
+      runDir: '~/.remotepad2/run',
+      releaseTag: 'latest',
+    };
+  }
+  return {
+    appName: 'RemotePad2 Dev',
+    executableName: 'RemotePad2Dev',
+    bundleId: 'cc.remotepad2.dev.app',
+    agentLabel: 'cc.remotepad2.dev.menubar',
+    serviceLabel: 'cc.remotepad2.dev',
+    port: 6022,
+    appDir: '~/.remotepad2-dev/app',
+    runDir: '~/.remotepad2-dev/run',
+    releaseTag: 'dev-macos',
+  };
+}
+
 export function renderInfoPlist({
   mode = 'repo',
+  channel = 'dev',
+  appName,
+  executableName,
+  bundleId,
   repoPath = '',
   githubRepo = 'fkwai/remotePad2',
-  releaseTag = 'dev-macos',
+  releaseTag,
   envPath,
-  port = 6020,
-  lane = 'dev',
+  port,
+  appDir,
+  runDir,
+  serviceLabel,
   version = '0.1.0',
 }) {
+  const defaults = appDefaults(channel);
+  const name = appName || defaults.appName;
+  const exec = executableName || defaults.executableName;
+  const bid = bundleId || defaults.bundleId;
+  const tag = releaseTag || defaults.releaseTag;
+  const resolvedPort = port ?? defaults.port;
+  const resolvedAppDir = appDir || defaults.appDir;
+  const resolvedRunDir = runDir || defaults.runDir;
+  const resolvedServiceLabel = serviceLabel || defaults.serviceLabel;
   const repoKey = mode === 'repo' && repoPath
     ? `\n  <key>RemotePadRepoPath</key><string>${xmlEscape(repoPath)}</string>`
     : '';
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>RemotePad2</string>
-  <key>CFBundleDisplayName</key><string>RemotePad2</string>
-  <key>CFBundleIdentifier</key><string>${xmlEscape(appLabel)}</string>
+  <key>CFBundleName</key><string>${xmlEscape(name)}</string>
+  <key>CFBundleDisplayName</key><string>${xmlEscape(name)}</string>
+  <key>CFBundleIdentifier</key><string>${xmlEscape(bid)}</string>
   <key>CFBundleVersion</key><string>${xmlEscape(version)}</string>
   <key>CFBundleShortVersionString</key><string>${xmlEscape(version)}</string>
-  <key>CFBundleExecutable</key><string>RemotePad2</string>
+  <key>CFBundleExecutable</key><string>${xmlEscape(exec)}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
+  <key>RemotePadAppName</key><string>${xmlEscape(name)}</string>
   <key>RemotePadMode</key><string>${xmlEscape(mode)}</string>${repoKey}
+  <key>RemotePadChannel</key><string>${xmlEscape(channel)}</string>
   <key>RemotePadGitHubRepo</key><string>${xmlEscape(githubRepo)}</string>
-  <key>RemotePadReleaseTag</key><string>${xmlEscape(releaseTag)}</string>
+  <key>RemotePadReleaseTag</key><string>${xmlEscape(tag)}</string>
   <key>RemotePadPath</key><string>${xmlEscape(envPath)}</string>
-  <key>RemotePadPort</key><string>${xmlEscape(String(port))}</string>
-  <key>RemotePadLane</key><string>${xmlEscape(lane)}</string>
+  <key>RemotePadPort</key><string>${xmlEscape(String(resolvedPort))}</string>
+  <key>RemotePadAppDir</key><string>${xmlEscape(resolvedAppDir)}</string>
+  <key>RemotePadRunDir</key><string>${xmlEscape(resolvedRunDir)}</string>
+  <key>RemotePadServiceLabel</key><string>${xmlEscape(resolvedServiceLabel)}</string>
 </dict></plist>
 `;
 }
 
-export function renderLoginAgentPlist({ executablePath, logDir }) {
+export function renderLoginAgentPlist({ label = 'cc.remotepad2.dev.menubar', executablePath, logDir }) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>Label</key><string>${xmlEscape(appLabel)}</string>
+  <key>Label</key><string>${xmlEscape(label)}</string>
   <key>ProgramArguments</key><array><string>${xmlEscape(executablePath)}</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><false/>
@@ -71,15 +116,17 @@ async function main() {
     throw new Error('The RemotePad2 menu bar app is only supported on macOS.');
   }
   const command = process.argv[2] || 'install';
+  const channel = process.env.REMOTEPAD2_CHANNEL === 'main' ? 'main' : 'dev';
+  const defaults = appDefaults(channel);
   const home = os.homedir();
-  const appBundle = path.join(home, 'Applications', 'RemotePad2.app');
+  const appBundle = path.join(home, 'Applications', `${defaults.appName}.app`);
   const contentsDir = path.join(appBundle, 'Contents');
   const macosDir = path.join(contentsDir, 'MacOS');
-  const binary = path.join(macosDir, 'RemotePad2');
-  const launchAgent = path.join(home, 'Library', 'LaunchAgents', `${appLabel}.plist`);
-  const logDir = path.join(home, '.remotepad2', 'run');
+  const binary = path.join(macosDir, defaults.executableName);
+  const launchAgent = path.join(home, 'Library', 'LaunchAgents', `${defaults.agentLabel}.plist`);
+  const logDir = defaults.runDir.replace(/^~(?=\/|$)/, home);
   const domain = `gui/${process.getuid()}`;
-  const job = `${domain}/${appLabel}`;
+  const job = `${domain}/${defaults.agentLabel}`;
 
   const loaded = async () => {
     try { await run('launchctl', ['print', job]); return true; } catch { return false; }
@@ -103,7 +150,7 @@ async function main() {
     }
 
     await unload();
-    try { await run('pkill', ['-x', 'RemotePad2']); } catch {}
+    try { await run('pkill', ['-x', defaults.executableName]); } catch {}
 
     await mkdir(macosDir, { recursive: true });
     await mkdir(path.dirname(launchAgent), { recursive: true });
@@ -124,26 +171,35 @@ async function main() {
     ].join(':');
 
     const infoPlist = path.join(contentsDir, 'Info.plist');
-    await writeFile(infoPlist, renderInfoPlist({ repoPath: root, envPath }), { mode: 0o644 });
+    await writeFile(infoPlist, renderInfoPlist({ channel, repoPath: root, envPath }), { mode: 0o644 });
     await run('plutil', ['-lint', infoPlist]);
 
-    await writeFile(launchAgent, renderLoginAgentPlist({ executablePath: binary, logDir }), { mode: 0o600 });
+    await writeFile(launchAgent, renderLoginAgentPlist({ label: defaults.agentLabel, executablePath: binary, logDir }), { mode: 0o600 });
     await run('plutil', ['-lint', launchAgent]);
     await run('launchctl', ['bootstrap', domain, launchAgent]);
 
-    const servicePlist = path.join(home, 'Library', 'LaunchAgents', 'cc.remotepad2.dev.plist');
+    const servicePlist = path.join(home, 'Library', 'LaunchAgents', `${defaults.serviceLabel}.plist`);
     if (!existsSync(servicePlist)) {
-      await run(process.execPath, [path.join(root, 'scripts', 'service.mjs'), 'install'], { cwd: root });
+      await run(process.execPath, [path.join(root, 'scripts', 'service.mjs'), 'install'], {
+        cwd: root,
+        env: {
+          ...process.env,
+          REMOTEPAD2_CHANNEL: channel,
+          REMOTEPAD2_GATEWAY_PORT: String(defaults.port),
+          REMOTEPAD2_RUN_DIR: logDir,
+          REMOTEPAD2_SERVICE_LABEL: defaults.serviceLabel,
+        },
+      });
     }
 
     console.log(`Installed menu bar app: ${appBundle}`);
-    console.log('The RemotePad2 icon is now running in your macOS menu bar and will start at login.');
+    console.log(`The ${defaults.appName} icon is now running in your macOS menu bar (port ${defaults.port}) and will start at login.`);
   } else if (command === 'uninstall') {
     await unload();
-    try { await run('pkill', ['-x', 'RemotePad2']); } catch {}
+    try { await run('pkill', ['-x', defaults.executableName]); } catch {}
     await rm(launchAgent, { force: true });
     await rm(appBundle, { recursive: true, force: true });
-    console.log('Removed RemotePad2 menu bar app. Background service and shells were left untouched.');
+    console.log(`Removed ${defaults.appName} menu bar app. Background service and shells were left untouched.`);
   } else if (command === 'open') {
     await run('open', [appBundle]);
   } else {

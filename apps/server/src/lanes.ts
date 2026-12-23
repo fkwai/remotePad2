@@ -26,8 +26,8 @@ async function releaseInfo(dir: string): Promise<{ commit?: string; channel?: st
   try { return JSON.parse(await readFile(path.join(dir, 'release.json'), 'utf8')); } catch { return undefined; }
 }
 async function prepare(channel: Channel) {
+  if (await releaseInfo(repo)) return repo;
   if (channel === 'dev') {
-    if (await releaseInfo(repo)) return repo;
     const branch = (await run('git', ['-C', repo, 'branch', '--show-current'])).stdout.trim();
     if (branch !== 'dev') throw new Error('Start dev from the dev checkout. The launcher never switches your working branch.');
     return repo;

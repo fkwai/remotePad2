@@ -6,7 +6,22 @@ import path from 'node:path';
 const archiveName = 'worker-binaries.tar.gz';
 const maxArchiveSize = 24 * 1024 * 1024;
 
+function validRelease(release: any): release is { tag: string; sourceTree: string; sha256: string } {
+  return Boolean(
+    release &&
+    (/^(?:v[0-9]+\.[0-9]+\.[0-9]+|worker-[a-f0-9]{40})$/.test(release.tag)) &&
+    /^[a-f0-9]{40}$/.test(release.sourceTree) &&
+    /^[a-f0-9]{64}$/.test(release.sha256)
+  );
+}
+
 export async function workerRelease(root:string) {
+  if (process.env.REMOTEPAD2_CHANNEL === 'dev') {
+    try {
+      const bundle = JSON.parse(await readFile(path.join(root, 'release.json'), 'utf8'));
+      if (validRelease(bundle?.worker)) return bundle.worker;
+    } catch { /* Fall back to pinned stable release. */ }
+  }
   const release=JSON.parse(await readFile(path.join(root,'worker-release.json'),'utf8'));
   if(!release || !/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(release.tag) || !/^[a-f0-9]{40}$/.test(release.sourceTree) || !/^[a-f0-9]{64}$/.test(release.sha256))throw new Error('Invalid stable worker release.');
   return release as {tag:string;sourceTree:string;sha256:string};

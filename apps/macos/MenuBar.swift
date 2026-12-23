@@ -17,6 +17,13 @@ private struct ReleaseManifest: Decodable {
   let runtimeSha256: String
   let appAsset: String
   let appSha256: String
+  let appBundleName: String?
+}
+
+private func expandHome(_ raw: String, home: String) -> String {
+  if raw == "~" { return home }
+  if raw.hasPrefix("~/") { return home + String(raw.dropFirst()) }
+  return raw
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -29,16 +36,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   private let home = FileManager.default.homeDirectoryForCurrentUser.path
   private let standalone: Bool
+  private let appName: String
   private let repoPath: String
   private let githubRepo: String
   private let releaseTag: String
   private let envPath: String
   private let port: Int
-  private let defaultLane: String
+  private let channel: String
+  private let appBaseDir: String
+  private let runDir: String
+  private let serviceLabel: String
   private var busy = false
   private var backendRestartSuggested = false
 
-  private var appBaseDir: String { "\(home)/.remotepad2/app" }
   private var currentAppDir: String { "\(appBaseDir)/current" }
   private var activeRoot: String { standalone ? currentAppDir : repoPath }
 
@@ -46,21 +56,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let info = Bundle.main.infoDictionary ?? [:]
     let homeDir = FileManager.default.homeDirectoryForCurrentUser.path
     let mode = (info["RemotePadMode"] as? String) ?? ((info["RemotePadRepoPath"] as? String) == nil ? "standalone" : "repo")
+    let ch = (info["RemotePadChannel"] as? String) ?? (info["RemotePadLane"] as? String) ?? "dev"
+    let isDev = ch == "dev"
     self.standalone = mode == "standalone"
+    self.channel = ch
+    self.appName = (info["RemotePadAppName"] as? String)
+      ?? (info["CFBundleDisplayName"] as? String)
+      ?? (isDev ? "RemotePad2 Dev" : "RemotePad2")
     self.repoPath = (info["RemotePadRepoPath"] as? String)
       ?? ProcessInfo.processInfo.environment["REMOTEPAD2_REPO"]
       ?? "\(homeDir)/git/remotePad2"
     self.githubRepo = (info["RemotePadGitHubRepo"] as? String) ?? "fkwai/remotePad2"
-    self.releaseTag = (info["RemotePadReleaseTag"] as? String) ?? "dev-macos"
+    self.releaseTag = (info["RemotePadReleaseTag"] as? String) ?? (isDev ? "dev-macos" : "latest")
     self.envPath = (info["RemotePadPath"] as? String)
       ?? "\(homeDir)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    self.port = Int((info["RemotePadPort"] as? String) ?? "") ?? 6020
-    self.defaultLane = (info["RemotePadLane"] as? String) ?? "dev"
+    self.port = Int((info["RemotePadPort"] as? String) ?? "") ?? (isDev ? 6022 : 6020)
+    let defaultBase = isDev ? "\(homeDir)/.remotepad2-dev" : "\(homeDir)/.remotepad2"
+    self.appBaseDir = expandHome((info["RemotePadAppDir"] as? String) ?? "\(defaultBase)/app", home: homeDir)
+    self.runDir = expandHome((info["RemotePadRunDir"] as? String) ?? "\(defaultBase)/run", home: homeDir)
+    self.serviceLabel = (info["RemotePadServiceLabel"] as? String) ?? (isDev ? "cc.remotepad2.dev" : "cc.remotepad2.main")
     super.init()
   }
 
   private func makeMenuBarIcon(alive: Bool) -> NSImage {
     let size = NSSize(width: 18, height: 18)
+    let isDev = channel == "dev"
     let image = NSImage(size: size, flipped: false) { _ in
       let color = NSColor.labelColor.withAlphaComponent(alive ? 1.0 : 0.45)
       color.setStroke()
@@ -86,12 +106,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       bar.lineCapStyle = .round
       bar.stroke()
 
-      let mark = NSBezierPath(roundedRect: NSRect(x: 11.3, y: 10.4, width: 2.6, height: 2.6), xRadius: 0.7, yRadius: 0.7)
-      if alive {
-        mark.fill()
+      if isDev {
+        // Dev badge: crisp hollow circle in the top-right corner
+        let ring = NSBezierPath(ovalIn: NSRect(x: 11.1, y: 10.2, width: 3.0, height: 3.0))
+        ring.lineWidth = alive ? 1.3 : 0.9
+        ring.stroke()
       } else {
-        mark.lineWidth = 1.0
-        mark.stroke()
+        // Release badge: solid rounded square when alive
+        let mark = NSBezierPath(roundedRect: NSRect(x: 11.3, y: 10.4, width: 2.6, height: 2.6), xRadius: 0.7, yRadius: 0.7)
+        if alive {
+          mark.fill()
+        } else {
+          mark.lineWidth = 1.0
+          mark.stroke()
+        }
       }
       return true
     }
@@ -104,7 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     if let button = statusItem.button {
       button.image = makeMenuBarIcon(alive: true)
-      button.toolTip = "RemotePad2"
+      button.toolTip = appName
     }
 
     menu.delegate = self
@@ -112,14 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(statusMenuItem)
     menu.addItem(.separator())
 
-    let openDev = NSMenuItem(title: "Open", action: #selector(openDefault), keyEquivalent: "o")
-    openDev.target = self
-    menu.addItem(openDev)
-
-    let altLane = defaultLane == "dev" ? "main" : "dev"
-    let openAlt = NSMenuItem(title: "Open /\(altLane)/", action: #selector(openAlternate), keyEquivalent: "")
-    openAlt.target = self
-    menu.addItem(openAlt)
+    let openItem = NSMenuItem(title: "Open", action: #selector(openApp), keyEquivalent: "o")
+    openItem.target = self
+    menu.addItem(openItem)
 
     menu.addItem(.separator())
 
@@ -175,6 +198,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
+  private func serviceEnv() -> [String: String] {
+    [
+      "REMOTEPAD2_APP_ROOT": activeRoot,
+      "REMOTEPAD2_CHANNEL": channel,
+      "REMOTEPAD2_GATEWAY_PORT": String(port),
+      "REMOTEPAD2_RUN_DIR": runDir,
+      "REMOTEPAD2_SERVICE_LABEL": serviceLabel,
+    ]
+  }
+
   private func readLocalRelease() -> ReleaseInfo? {
     let path = "\(currentAppDir)/release.json"
     guard let data = FileManager.default.contents(atPath: path) else { return nil }
@@ -202,9 +235,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let label: String
         if self.standalone {
           if let info = self.readLocalRelease() {
-            let ch = info.channel ?? self.defaultLane
+            let ch = info.channel ?? self.channel
             let sha = info.commit ?? "installed"
-            label = "\(ch) @ \(sha)"
+            if ch == "main", let ver = info.version, !ver.isEmpty {
+              label = "v\(ver)"
+            } else {
+              label = "\(ch) @ \(sha)"
+            }
           } else {
             label = "not installed"
           }
@@ -252,15 +289,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
-  @objc private func openDefault() {
-    if let url = URL(string: "http://127.0.0.1:\(port)/\(defaultLane)/") {
-      NSWorkspace.shared.open(url)
-    }
-  }
-
-  @objc private func openAlternate() {
-    let altLane = defaultLane == "dev" ? "main" : "dev"
-    if let url = URL(string: "http://127.0.0.1:\(port)/\(altLane)/") {
+  @objc private func openApp() {
+    if let url = URL(string: "http://127.0.0.1:\(port)/\(channel)/") {
       NSWorkspace.shared.open(url)
     }
   }
@@ -272,7 +302,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   private func updateStandalone() {
-    let baseURL = "https://github.com/\(githubRepo)/releases/download/\(releaseTag)"
+    let baseURL = releaseTag == "latest"
+      ? "https://github.com/\(githubRepo)/releases/latest/download"
+      : "https://github.com/\(githubRepo)/releases/download/\(releaseTag)"
     let (mCode, mBody) = runShell("/usr/bin/curl", ["-fsSL", "--max-time", "20", "\(baseURL)/manifest.json"])
     guard mCode == 0, let data = mBody.data(using: .utf8),
           let manifest = try? JSONDecoder().decode(ReleaseManifest.self, from: data) else {
@@ -291,7 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if !runtimeNeedsUpdate && !appNeedsUpdate {
       setBusy(nil)
       refreshStatus()
-      showAlert(title: "Up to Date", message: "Already at \(manifest.channel) @ \(manifest.commit).")
+      showAlert(title: "Up to Date", message: "\(appName) is already at \(manifest.channel) @ \(manifest.commit).")
       return
     }
 
@@ -336,10 +368,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       }
 
       let _ = runShell("/bin/ln", ["-sfn", destDir, currentAppDir])
-      let servicePlist = "\(home)/Library/LaunchAgents/cc.remotepad2.dev.plist"
+      let servicePlist = "\(home)/Library/LaunchAgents/\(serviceLabel).plist"
       if !FileManager.default.fileExists(atPath: servicePlist) {
-        let _ = runShell("/usr/bin/env", ["node", "\(currentAppDir)/scripts/service.mjs", "install"],
-                         extraEnv: ["REMOTEPAD2_APP_ROOT": currentAppDir])
+        let _ = runService("install")
       }
       backendRestartSuggested = true
 
@@ -364,13 +395,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let appStage = "\(tmpDir)/app-stage"
       try? FileManager.default.createDirectory(atPath: appStage, withIntermediateDirectories: true)
       let (uzCode, uzOut) = runShell("/usr/bin/ditto", ["-xk", zipFile, appStage])
-      let extractedApp = "\(appStage)/RemotePad2.app"
+      let bundleName = manifest.appBundleName ?? "\(appName).app"
+      let extractedApp = "\(appStage)/\(bundleName)"
       guard uzCode == 0, FileManager.default.fileExists(atPath: extractedApp) else {
         setBusy(nil); refreshStatus()
         showAlert(title: "Icon Extract Failed", message: uzOut, style: .warning)
         return
       }
-      let targetApp = "\(home)/Applications/RemotePad2.app"
+      let targetApp = "\(home)/Applications/\(appName).app"
       try? FileManager.default.createDirectory(atPath: "\(home)/Applications", withIntermediateDirectories: true)
       try? FileManager.default.removeItem(atPath: targetApp)
       try? FileManager.default.moveItem(atPath: extractedApp, toPath: targetApp)
@@ -464,7 +496,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   private func runService(_ action: String) -> (Int32, String) {
     let script = "\(activeRoot)/scripts/service.mjs"
-    return runShell("/usr/bin/env", ["node", script, action], extraEnv: ["REMOTEPAD2_APP_ROOT": activeRoot])
+    return runShell("/usr/bin/env", ["node", script, action], extraEnv: serviceEnv())
   }
 
   @objc private func restartGateway() {
@@ -486,8 +518,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     NSApp.activate(ignoringOtherApps: true)
     let confirm = NSAlert()
     confirm.alertStyle = .warning
-    confirm.messageText = "Restart Backend?"
-    confirm.informativeText = "Local shells will close. Remote SSH workers stay alive."
+    confirm.messageText = "Restart \(appName) Backend?"
+    confirm.informativeText = "Local shells in \(appName) will close. Remote SSH workers stay alive."
     confirm.addButton(withTitle: "Restart")
     confirm.addButton(withTitle: "Cancel")
     guard confirm.runModal() == .alertFirstButtonReturn else { return }
@@ -506,7 +538,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   @objc private func openLogs() {
-    let logFile = "\(home)/.remotepad2/run/service.log"
+    let logFile = "\(runDir)/service.log"
     if FileManager.default.fileExists(atPath: logFile) {
       NSWorkspace.shared.open(URL(fileURLWithPath: logFile))
     } else {
