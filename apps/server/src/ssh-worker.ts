@@ -23,8 +23,8 @@ export async function workerRelease(root:string) {
     } catch { /* Fall back to pinned stable release. */ }
   }
   const release=JSON.parse(await readFile(path.join(root,'worker-release.json'),'utf8'));
-  if(!release || !/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(release.tag) || !/^[a-f0-9]{40}$/.test(release.sourceTree) || !/^[a-f0-9]{64}$/.test(release.sha256))throw new Error('Invalid stable worker release.');
-  return release as {tag:string;sourceTree:string;sha256:string};
+  if(!validRelease(release))throw new Error('Invalid stable worker release.');
+  return release;
 }
 
 export async function goWorkerArchive(root: string, staging: string) {

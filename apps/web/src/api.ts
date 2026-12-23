@@ -5,8 +5,16 @@ export function setWorkspaceReady(connection:Promise<void>){ready=connection;voi
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   await ready;
   const response = await fetch(url.startsWith('/api/ssh/') ? localUrl(url) : workspaceUrl(url), { ...init, headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers } });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error || response.statusText);
+  const text = await response.text();
+  let body: any = {};
+  if (text) {
+    try { body = JSON.parse(text); }
+    catch {
+      if (!response.ok) throw new Error(text.trim() || response.statusText || `HTTP ${response.status}`);
+      throw new Error(`Invalid JSON response (${response.status})`);
+    }
+  }
+  if (!response.ok) throw new Error(body.error || response.statusText || `HTTP ${response.status}`);
   return body;
 }
 export function button(label: string, action: () => void, title?: string) {
