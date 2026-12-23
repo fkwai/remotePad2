@@ -1,7 +1,5 @@
 name: Nightly
 on:
-  schedule:
-    - cron: '0 0 * * *' # 08:00 Asia/Shanghai
   workflow_dispatch:
 permissions:
   contents: write

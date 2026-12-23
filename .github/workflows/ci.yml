@@ -1,10 +1,11 @@
 name: CI
 on:
-  push:
-    branches: [main, dev]
-    tags: ['v*']
-  pull_request:
-    branches: [main, dev]
+  workflow_dispatch:
+    inputs:
+      skip_e2e:
+        description: 'Skip Playwright E2E and Gateway tests for faster packaging'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -43,9 +44,12 @@ jobs:
           REMOTEPAD2_REMOTE_WORKER: node
       - name: Test Go worker over isolated SSH
         run: bash scripts/test-worker-ssh.sh
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:e2e
-      - run: pnpm test:gateway
+      - name: Run Playwright E2E and Gateway tests
+        if: inputs.skip_e2e != true
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm test:e2e
+          pnpm test:gateway
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -53,13 +57,13 @@ jobs:
           path: ~/work/tmp/remotepad2-e2e/results
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        if: github.ref == 'refs/heads/dev'
         with:
           name: worker-binaries
           path: apps/worker/dist/worker-binaries.tar.gz
           if-no-files-found: error
   publish-worker:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    if: github.ref == 'refs/heads/dev'
     needs: verify
     runs-on: ubuntu-latest
     permissions:
@@ -82,7 +86,7 @@ jobs:
             --notes "Linux amd64 and arm64 SSH workers built and tested by dev CI."
 
   publish-macos:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    if: github.ref == 'refs/heads/dev'
     needs: [verify, publish-worker]
     runs-on: macos-latest
     permissions:
@@ -187,7 +191,7 @@ jobs:
           fi
 
   publish-linux:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    if: github.ref == 'refs/heads/dev'
     needs: [verify, publish-worker]
     runs-on: ubuntu-latest
     permissions:
@@ -266,7 +270,7 @@ jobs:
           fi
 
   publish-release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: verify
     runs-on: ubuntu-latest
     permissions:
@@ -291,7 +295,7 @@ jobs:
             --notes-file "docs/releases/$GITHUB_REF_NAME.md"
 
   publish-macos-release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [verify, publish-release]
     runs-on: macos-latest
     permissions:

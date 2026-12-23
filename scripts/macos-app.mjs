@@ -151,6 +151,13 @@ async function main() {
 
     await unload();
     try { await run('pkill', ['-x', defaults.executableName]); } catch {}
+    if (channel === 'dev') {
+      const legacyPlist = path.join(home, 'Library', 'LaunchAgents', 'cc.remotepad2.menubar.plist');
+      if (existsSync(legacyPlist)) {
+        try { await run('launchctl', ['bootout', `${domain}/cc.remotepad2.menubar`]); } catch {}
+        await rm(legacyPlist, { force: true });
+      }
+    }
 
     await mkdir(macosDir, { recursive: true });
     await mkdir(path.dirname(launchAgent), { recursive: true });
@@ -197,6 +204,13 @@ async function main() {
   } else if (command === 'uninstall') {
     await unload();
     try { await run('pkill', ['-x', defaults.executableName]); } catch {}
+    if (channel === 'dev') {
+      const legacyPlist = path.join(home, 'Library', 'LaunchAgents', 'cc.remotepad2.menubar.plist');
+      if (existsSync(legacyPlist)) {
+        try { await run('launchctl', ['bootout', `${domain}/cc.remotepad2.menubar`]); } catch {}
+        await rm(legacyPlist, { force: true });
+      }
+    }
     await rm(launchAgent, { force: true });
     await rm(appBundle, { recursive: true, force: true });
     console.log(`Removed ${defaults.appName} menu bar app. Background service and shells were left untouched.`);
