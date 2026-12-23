@@ -20,6 +20,18 @@ private struct ReleaseManifest: Decodable {
   let appBundleName: String?
 }
 
+private struct SavedMachine: Decodable {
+  let id: String?
+  let name: String
+  let command: String
+}
+
+private struct SshHostsResponse: Decodable {
+  let hosts: [String]?
+  let saved: [SavedMachine]?
+  let connected: [String]?
+}
+
 private func expandHome(_ raw: String, home: String) -> String {
   if raw == "~" { return home }
   if raw.hasPrefix("~/") { return home + String(raw.dropFirst()) }
@@ -30,6 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var statusItem: NSStatusItem!
   private let menu = NSMenu()
   private let statusMenuItem = NSMenuItem(title: "Checking…", action: nil, keyEquivalent: "")
+  private let remoteAnchorSeparator = NSMenuItem.separator()
+  private var remoteMenuItems: [NSMenuItem] = []
   private let updateMenuItem = NSMenuItem(title: "Update", action: #selector(checkAndUpdate), keyEquivalent: "u")
   private let restartGatewayItem = NSMenuItem(title: "Restart Gateway", action: #selector(restartGateway), keyEquivalent: "")
   private let restartBackendItem = NSMenuItem(title: "Restart Backend…", action: #selector(restartBackend), keyEquivalent: "")
@@ -125,11 +139,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(statusMenuItem)
     menu.addItem(.separator())
 
-    let openItem = NSMenuItem(title: "Open", action: #selector(openApp), keyEquivalent: "o")
+    let openItem = NSMenuItem(title: "Open Local", action: #selector(openApp), keyEquivalent: "o")
     openItem.target = self
     menu.addItem(openItem)
 
-    menu.addItem(.separator())
+    menu.addItem(remoteAnchorSeparator)
 
     updateMenuItem.target = self
     restartGatewayItem.target = self
@@ -149,11 +163,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(quitItem)
 
     statusItem.menu = menu
+    updateRemoteMenu(saved: readSavedMachinesFromDisk(), connected: [], configHosts: [])
     refreshStatus()
   }
 
   func menuWillOpen(_ menu: NSMenu) {
     refreshStatus()
+    refreshRemoteMachines()
   }
 
   private func runShell(_ executable: String, _ args: [String], cwd: String? = nil, extraEnv: [String: String] = [:]) -> (Int32, String) {
@@ -197,6 +213,105 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let path = "\(currentAppDir)/release.json"
     guard let data = FileManager.default.contents(atPath: path) else { return nil }
     return try? JSONDecoder().decode(ReleaseInfo.self, from: data)
+  }
+
+  private func readSavedMachinesFromDisk() -> [SavedMachine] {
+    let path = "\(home)/.remotepad2/ssh-machines.json"
+    guard let data = FileManager.default.contents(atPath: path) else { return [] }
+    return (try? JSONDecoder().decode([SavedMachine].self, from: data)) ?? []
+  }
+
+  private func refreshRemoteMachines() {
+    let diskSaved = readSavedMachinesFromDisk()
+    guard let url = URL(string: "http://127.0.0.1:\(port)/\(channel)/api/ssh/hosts") else {
+      DispatchQueue.main.async {
+        self.updateRemoteMenu(saved: diskSaved, connected: [], configHosts: [])
+      }
+      return
+    }
+    var request = URLRequest(url: url, timeoutInterval: 1.5)
+    request.httpMethod = "GET"
+    URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
+      guard let self else { return }
+      if let data,
+         (response as? HTTPURLResponse)?.statusCode == 200,
+         let payload = try? JSONDecoder().decode(SshHostsResponse.self, from: data) {
+        let saved = payload.saved ?? diskSaved
+        let connected = Set(payload.connected ?? [])
+        let hosts = payload.hosts ?? []
+        DispatchQueue.main.async {
+          self.updateRemoteMenu(saved: saved, connected: connected, configHosts: hosts)
+        }
+      } else {
+        DispatchQueue.main.async {
+          self.updateRemoteMenu(saved: diskSaved, connected: [], configHosts: [])
+        }
+      }
+    }.resume()
+  }
+
+  private func updateRemoteMenu(saved: [SavedMachine], connected: Set<String>, configHosts: [String]) {
+    for item in remoteMenuItems {
+      menu.removeItem(item)
+    }
+    remoteMenuItems.removeAll()
+
+    var items: [NSMenuItem] = []
+    var listedCommands = Set<String>()
+
+    let sortedSaved = saved.sorted { a, b in
+      let ac = connected.contains(a.command)
+      let bc = connected.contains(b.command)
+      if ac != bc { return ac }
+      return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+    }
+
+    for machine in sortedSaved {
+      let isConn = connected.contains(machine.command)
+      let prefix = isConn ? "● " : "○ "
+      let item = NSMenuItem(title: "\(prefix)\(machine.name)", action: #selector(openRemote(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = machine.command
+      item.toolTip = machine.command
+      items.append(item)
+      listedCommands.insert(machine.command)
+    }
+
+    for host in connected.sorted() where !listedCommands.contains(host) {
+      let item = NSMenuItem(title: "● \(host)", action: #selector(openRemote(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = host
+      item.toolTip = host
+      items.append(item)
+      listedCommands.insert(host)
+    }
+
+    let extraConfig = configHosts.filter { !listedCommands.contains($0) }
+    if !extraConfig.isEmpty {
+      let sub = NSMenu()
+      for alias in extraConfig {
+        let entry = NSMenuItem(title: alias, action: #selector(openRemote(_:)), keyEquivalent: "")
+        entry.target = self
+        entry.representedObject = alias
+        sub.addItem(entry)
+      }
+      let parent = NSMenuItem(title: "SSH Config", action: nil, keyEquivalent: "")
+      parent.submenu = sub
+      items.append(parent)
+    }
+
+    guard !items.isEmpty else { return }
+
+    let anchorIndex = menu.index(of: remoteAnchorSeparator)
+    guard anchorIndex >= 0 else { return }
+
+    let header = NSMenuItem(title: "Remote Machines", action: nil, keyEquivalent: "")
+    header.isEnabled = false
+    let section: [NSMenuItem] = [.separator(), header] + items
+    for (offset, item) in section.enumerated() {
+      menu.insertItem(item, at: anchorIndex + offset)
+      remoteMenuItems.append(item)
+    }
   }
 
   private func checkGatewayAlive(completion: @escaping (Bool) -> Void) {
@@ -276,6 +391,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   @objc private func openApp() {
     if let url = URL(string: "http://127.0.0.1:\(port)/\(channel)/") {
+      NSWorkspace.shared.open(url)
+    }
+  }
+
+  @objc private func openRemote(_ sender: NSMenuItem) {
+    guard let target = sender.representedObject as? String, !target.isEmpty else { return }
+    var components = URLComponents(string: "http://127.0.0.1:\(port)/\(channel)/")
+    components?.queryItems = [URLQueryItem(name: "ssh", value: target)]
+    if let url = components?.url {
       NSWorkspace.shared.open(url)
     }
   }
@@ -411,6 +535,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     )
   }
 
+  private func rebuildMenuBarInPlace() -> (Bool, String) {
+    guard let executablePath = Bundle.main.executablePath else {
+      return (false, "Could not locate current app executable.")
+    }
+    let source = "\(repoPath)/apps/macos/MenuBar.swift"
+    let tmpBin = "\(NSTemporaryDirectory())rp2-menubar-\(UUID().uuidString)"
+    defer { try? FileManager.default.removeItem(atPath: tmpBin) }
+    let (code, output) = runShell("/usr/bin/env", ["swiftc", "-O", "-framework", "AppKit", source, "-o", tmpBin])
+    guard code == 0 else { return (false, output) }
+    do {
+      try? FileManager.default.removeItem(atPath: executablePath)
+      try FileManager.default.moveItem(atPath: tmpBin, toPath: executablePath)
+    } catch {
+      return (false, error.localizedDescription)
+    }
+    let _ = runShell("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", Bundle.main.bundlePath])
+    return (true, "")
+  }
+
   private func updateFromRepo() {
     let (fetchCode, fetchOut) = runShell("/usr/bin/env", ["git", "-C", repoPath, "fetch", "origin"])
     guard fetchCode == 0 else {
@@ -456,10 +599,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     let (_, changedFiles) = runShell("/usr/bin/env", ["git", "-C", repoPath, "diff", "--name-only", "\(oldHead)..HEAD"])
-    let serverChanged = changedFiles.split(separator: "\n").contains {
+    let changedList = changedFiles.split(separator: "\n")
+    let serverChanged = changedList.contains {
       $0.hasPrefix("apps/server/") || $0.hasPrefix("packages/protocol/")
     }
+    let menubarChanged = changedList.contains {
+      $0.hasPrefix("apps/macos/")
+    }
     if serverChanged { backendRestartSuggested = true }
+
+    if menubarChanged {
+      setBusy("Rebuilding menu bar…")
+      let (ok, err) = rebuildMenuBarInPlace()
+      if ok {
+        let bundlePath = Bundle.main.bundlePath
+        DispatchQueue.main.async {
+          let _ = self.runShell("/usr/bin/open", ["-n", bundlePath])
+          NSApp.terminate(nil)
+        }
+        return
+      } else {
+        setBusy(nil); refreshStatus()
+        showAlert(title: "Menu Bar Rebuild Failed", message: err, style: .warning)
+        return
+      }
+    }
+
     setBusy(nil)
     refreshStatus()
     showAlert(
