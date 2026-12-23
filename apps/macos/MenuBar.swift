@@ -45,8 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private let remoteAnchorSeparator = NSMenuItem.separator()
   private var remoteMenuItems: [NSMenuItem] = []
   private let updateMenuItem = NSMenuItem(title: "Update", action: #selector(checkAndUpdate), keyEquivalent: "u")
-  private let restartGatewayItem = NSMenuItem(title: "Restart Gateway", action: #selector(restartGateway), keyEquivalent: "")
-  private let restartBackendItem = NSMenuItem(title: "Restart Backend…", action: #selector(restartBackend), keyEquivalent: "")
+  private let restartMenuItem = NSMenuItem(title: "Restart", action: #selector(restartService), keyEquivalent: "")
 
   private let home = FileManager.default.homeDirectoryForCurrentUser.path
   private let standalone: Bool
@@ -146,11 +145,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(remoteAnchorSeparator)
 
     updateMenuItem.target = self
-    restartGatewayItem.target = self
-    restartBackendItem.target = self
+    restartMenuItem.target = self
     menu.addItem(updateMenuItem)
-    menu.addItem(restartGatewayItem)
-    menu.addItem(restartBackendItem)
+    menu.addItem(restartMenuItem)
 
     menu.addItem(.separator())
 
@@ -357,8 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
           if !self.busy {
             self.statusMenuItem.title = "\(prefix) \(label)\(suffix)"
             self.updateMenuItem.isEnabled = true
-            self.restartGatewayItem.isEnabled = true
-            self.restartBackendItem.isEnabled = true
+            self.restartMenuItem.isEnabled = true
           }
         }
       }
@@ -372,8 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.statusMenuItem.title = label
       }
       self.updateMenuItem.isEnabled = !self.busy
-      self.restartGatewayItem.isEnabled = !self.busy
-      self.restartBackendItem.isEnabled = !self.busy
+      self.restartMenuItem.isEnabled = !self.busy
     }
   }
 
@@ -529,10 +524,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     setBusy(nil)
     refreshStatus()
-    showAlert(
-      title: "Updated to \(manifest.commit)",
-      message: "Refresh browser for UI. Click 'Restart Backend…' when ready to apply backend changes."
-    )
+    promptRestartAfterUpdate(title: "Updated to \(manifest.commit)")
   }
 
   private func rebuildMenuBarInPlace() -> (Bool, String) {
@@ -627,12 +619,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     setBusy(nil)
     refreshStatus()
-    showAlert(
-      title: "Updated (\(behind))",
-      message: serverChanged
-        ? "Refresh browser for UI. Click 'Restart Backend…' when ready."
-        : "Refresh browser for new UI. Running shells were kept."
-    )
+    if serverChanged {
+      promptRestartAfterUpdate(title: "Updated (\(behind))")
+    } else {
+      showAlert(title: "Updated (\(behind))", message: "Refresh browser for new UI. Running shells were kept.")
+    }
+  }
+
+  private func promptRestartAfterUpdate(title: String) {
+    DispatchQueue.main.async {
+      NSApp.activate(ignoringOtherApps: true)
+      let alert = NSAlert()
+      alert.alertStyle = .informational
+      alert.messageText = title
+      alert.informativeText = "Backend updated. Restart now to apply changes? (Local shells will close; remote SSH workers stay alive.)"
+      alert.addButton(withTitle: "Restart Now")
+      alert.addButton(withTitle: "Later")
+      if alert.runModal() == .alertFirstButtonReturn {
+        self.performRestart()
+      }
+    }
   }
 
   @objc private func checkAndUpdate() {
@@ -649,32 +655,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     return runShell("/usr/bin/env", ["node", script, action], extraEnv: serviceEnv())
   }
 
-  @objc private func restartGateway() {
-    guard !busy else { return }
-    setBusy("Restarting gateway…")
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      guard let self else { return }
-      let (code, output) = self.runService("restart")
-      self.setBusy(nil)
-      self.refreshStatus()
-      if code != 0 {
-        self.showAlert(title: "Restart Failed", message: output, style: .warning)
-      }
-    }
-  }
-
-  @objc private func restartBackend() {
+  @objc private func restartService() {
     guard !busy else { return }
     NSApp.activate(ignoringOtherApps: true)
     let confirm = NSAlert()
     confirm.alertStyle = .warning
-    confirm.messageText = "Restart \(appName) Backend?"
+    confirm.messageText = "Restart \(appName)?"
     confirm.informativeText = "Local shells in \(appName) will close. Remote SSH workers stay alive."
     confirm.addButton(withTitle: "Restart")
     confirm.addButton(withTitle: "Cancel")
     guard confirm.runModal() == .alertFirstButtonReturn else { return }
+    performRestart()
+  }
 
-    setBusy("Restarting backend…")
+  private func performRestart() {
+    setBusy("Restarting…")
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       guard let self else { return }
       let (code, output) = self.runService("restart-backend")

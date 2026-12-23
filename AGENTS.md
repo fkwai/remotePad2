@@ -307,9 +307,10 @@ Terminal-first web workbench, developed in this repository on dev.
   `scripts/install-macos.sh` supports `REMOTEPAD2_CHANNEL=dev` (default) and
   `REMOTEPAD2_CHANNEL=main`. Menu bar dropdown stays minimal (`Open Local`,
   Tailscale-style `Remote Machines` list with live connected dots and `SSH Config`
-  submenu opening `/?ssh=<target>`, `Update`, `Restart Gateway`, `Restart Backend…`,
-  `Logs`, `Quit`); in repo mode `Update` also auto-recompiles and relaunches the
-  menu bar binary whenever `apps/macos/` changes. Menu bar icons use a 3-pane
+  submenu opening `/?ssh=<target>`, `Update`, `Restart`, `Logs`, `Quit`); in
+  repo mode `Update` also auto-recompiles and relaunches the menu bar binary
+  whenever `apps/macos/` changes, and offers an immediate `Restart Now` button
+  when backend code changed. Menu bar icons use a 3-pane
   bento workbench motif: Release shows solid filled tiles, while Dev shows hollow
   wireframe tiles with a corner dot so the two are immediately distinct. `pnpm macos install` / `uninstall`
   remains available for local repo development (`REMOTEPAD2_CHANNEL` selects target).

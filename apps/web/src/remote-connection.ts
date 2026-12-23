@@ -20,11 +20,14 @@ export class RemoteConnection {
     const route='/api/ssh/'+encodeURIComponent(this.target);
     this.report('Checking SSH connection to '+this.target+'…');
     let state=await this.request(route+'/status');
-    if(state.connected){
+    if(state.connected && !state.outdated){
       let healthy=false;
       try{healthy=(await localFetch(route+'/proxy/health',{signal:AbortSignal.timeout(6000)})).ok;}catch{}
       if(healthy){if(state.terminal?.alive)this.terminal(state.terminal,false);return;}
       // Drop only the broken forwarding, keeping the remote worker and PTYs.
+      await this.request('/api/ssh/disconnect',{host:this.target});
+    } else if (state.connected && state.outdated) {
+      this.report('Updating remote backend on '+this.target+'…');
       await this.request('/api/ssh/disconnect',{host:this.target});
     }
     state=await this.request('/api/ssh/connect',{host:this.target});

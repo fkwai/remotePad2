@@ -17,7 +17,7 @@ export interface CodexSession { id: string; title: string; cwd: string; updatedA
 export interface PinnedFolder { path: string; name: string; branch?: string }
 export interface Navigation { favorites: PinnedFolder[]; repos: PinnedFolder[] }
 
-export interface SshProgress { connected?: boolean; phase?: string; startedAt?: number; error?: string; terminal?: SessionInfo }
+export interface SshProgress { connected?: boolean; outdated?: boolean; phase?: string; startedAt?: number; error?: string; terminal?: SessionInfo }
 export type ChannelEvent =
   | { type: 'sessions.snapshot'; sessions: SessionInfo[] }
   | { type: 'sessions.upsert'; session: SessionInfo }

@@ -1,5 +1,5 @@
 import {remoteRuntime} from './ssh-runtime.ts';
-import {goBootstrap,goWorkerArchive} from './ssh-worker.ts';
+import {goBootstrap,goWorkerArchive,workerRelease} from './ssh-worker.ts';
 import {displayCommand} from './ssh-command.ts';
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -14,7 +14,7 @@ import type {ChannelEvent} from '@remotepad2/protocol';
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const run=promisify(execFile);
 const common=['-T','-o','StrictHostKeyChecking=ask','-o','ConnectTimeout=10','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=3'];
-interface Transport {socket:string;control:string;input:string;dir:string;monitor?:NodeJS.Timeout}
+interface Transport {socket:string;control:string;input:string;dir:string;workerRevision?:string;monitor?:NodeJS.Timeout}
 const connections=new Map<string,Transport>();
 const jobs=new Map<string,{session:Session;dir?:string;cancelled:boolean}>();
 const pending=new Map<string,Promise<void>>();
@@ -27,6 +27,15 @@ function emitHosts() { publisher?.({ type: 'ssh.hosts', connected: [...connectio
 function phase(input:string,value:string,error?:string){progress.set(input,{phase:value,startedAt:progress.get(input)?.startedAt||Date.now(),...(error?{error}:{})});emitStatus(input);}
 export const sshProgress=(input:string)=>({...progress.get(input),terminal:jobs.get(input)?.session.info});
 export const sshSocket=(input:string)=>connections.get(input)?.socket;
+export async function sshWorkerOutdated(input:string):Promise<boolean>{
+  const active=connections.get(input);
+  if(!active?.workerRevision)return false;
+  if(process.env.REMOTEPAD2_REMOTE_WORKER==='node'||process.env.REMOTEPAD2_WORKER_ARCHIVE)return false;
+  try {
+    const release=await workerRelease(root);
+    return release.sha256.slice(0,20)!==active.workerRevision;
+  } catch { return false; }
+}
 export const connectedHosts=()=>[...connections.keys()];
 export function parseSsh(input: string): { options: string[]; host: string } {
   if (typeof input !== 'string' || input.length > 1024 || /[\r\n]/.test(input)) throw new Error('Enter an SSH host or ssh command.');
@@ -154,7 +163,7 @@ ${displayCommand(['tar',...tarFlags,'-cf',archive,'-C',root,...packageFiles])}
 `;
     // Keep Unix socket paths short under /tmp to stay within macOS's 104-byte sun_path limit.
     const tunnel=await mkdtemp('/tmp/rp2-ssh-');
-    transport={input,dir:tunnel,socket:tunnel+'/api.sock',control:tunnel+'/control.sock'};
+    transport={input,dir:tunnel,socket:tunnel+'/api.sock',control:tunnel+'/control.sock',workerRevision:goWorker?.revision};
     const output=dir+'/bootstrap.out',result=dir+'/result',script=dir+'/connect.sh',streamer=dir+'/stream.mjs';
     await writeFile(streamer,`import { createReadStream, statSync } from 'node:fs';
 const file = process.argv[2];
