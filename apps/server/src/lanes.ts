@@ -70,7 +70,9 @@ export async function startLane(channel: Channel, port: number) {
         await command(['install', '--frozen-lockfile']); await command(['build']);
       }
       const previous = await metadata(channel);
-      if (previous.pid) { try { process.kill(previous.pid, 0); throw new Error('A previous process still owns this lane; stop it explicitly.'); } catch (error: any) { if (error.code !== 'ESRCH') throw error; } }
+      if (previous.pid && await isLaneServerProcess(previous.pid)) {
+        throw new Error('A previous process still owns this lane; stop it explicitly.');
+      }
       await unlink(socketFor(channel)).catch(() => {});
       const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
         cwd: path.join(cwd, 'apps/server'), detached: true, stdio: ['ignore', log.fd, log.fd],
@@ -94,6 +96,30 @@ export async function startLane(channel: Channel, port: number) {
   void task.catch(() => {});
   return { starting: true };
 }
+async function isLaneServerProcess(pid: number): Promise<boolean> {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    const { stdout } = await run('ps', ['-p', String(pid), '-o', 'args='], { timeout: 2000 });
+    return /\btsx\b/.test(stdout) && /\bsrc\/index\.ts\b/.test(stdout);
+  } catch {
+    return false;
+  }
+}
+
+async function killPid(pid: number) {
+  try { process.kill(pid, 'SIGTERM'); } catch (error: any) { if (error.code === 'ESRCH') return; throw error; }
+  for (let n = 0; n < 50; n++) {
+    let alive = true; try { process.kill(pid, 0); } catch { alive = false; }
+    if (!alive) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  try { process.kill(pid, 0); process.kill(pid, 'SIGKILL'); } catch {}
+}
+
 export async function waitForLane(channel: Channel) { await starting.get(channel); }
 export async function stopLane(channel: Channel, port: number) {
   const meta = await metadata(channel);
@@ -104,17 +130,11 @@ export async function stopLane(channel: Channel, port: number) {
   });
   const targetPid = live?.pid && (!live.channel || live.channel === channel) ? live.pid : undefined;
   if (targetPid) {
-    process.kill(targetPid, 'SIGTERM');
-    for (let n = 0; n < 50; n++) {
-      let alive = true; try { process.kill(targetPid, 0); } catch { alive = false; }
-      if (!alive) break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    try { process.kill(targetPid, 0); process.kill(targetPid, 'SIGKILL'); } catch {}
-  } else if (meta.pid) {
-    let exists = true; try { process.kill(meta.pid, 0); } catch (error: any) { if (error.code === 'ESRCH') exists = false; else throw error; }
-    if (exists) throw new Error('Could not verify lane process identity; no process was stopped.');
+    await killPid(targetPid);
+  } else if (meta.pid && await isLaneServerProcess(meta.pid)) {
+    await killPid(meta.pid);
   }
+  await unlink(socketFor(channel)).catch(() => {});
   await writeFile(metaFile(channel), JSON.stringify({ ...meta, pid: undefined, phase: 'Stopped' }), { mode: 0o600 });
 }
 export async function cleanLane(channel: Channel, port: number) {
