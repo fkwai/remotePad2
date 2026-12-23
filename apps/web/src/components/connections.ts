@@ -149,9 +149,8 @@ export function connectionsButton(host: HTMLElement, status: (message: string) =
         const remote=window.open(url.href,'_blank');
         if(remote){remote.opener=null;close();status('Connected to '+command+' · opened in a new tab');}
         else {
-          progress.textContent='Connected · ';
-          const link=document.createElement('a');link.href=url.href;link.target='_blank';link.rel='noopener';link.textContent='Open remote workspace';progress.append(link);
-          status('Connected to '+command+' · use the Open remote workspace link on the terminal tab');
+          progress.textContent='';
+          status('Connected to '+command);
         }
       } catch(reason){progress.textContent=(reason as Error).message;status('SSH '+command+': '+progress.textContent);}
       finally {busy='';render();}
