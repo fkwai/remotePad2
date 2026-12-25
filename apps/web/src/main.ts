@@ -466,17 +466,50 @@ workspaceChannel.on((event) => {
     window.dispatchEvent(new CustomEvent('fs-changed', { detail: event.directory }));
   }
 });
+let wasDisconnected = false;
+let lastResumeAt = 0;
+let resuming = false;
+async function trySilentResume() {
+  if (!sshTarget || !initialized || recovering || resuming || workspaceChannel.isConnected) return;
+  const now = Date.now();
+  if (now - lastResumeAt < 5000) return;
+  lastResumeAt = now;
+  resuming = true;
+  try {
+    const res = await localFetch('/api/ssh/resume', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host: sshTarget }),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (res.ok) {
+      const data = await res.json() as { connected?: boolean };
+      if (data.connected) workspaceChannel.reconnectNow();
+    }
+  } catch { /* Non-fatal: user can still Refresh workspace manually. */ }
+  finally { resuming = false; }
+}
 workspaceChannel.onState((connected) => {
-  if (!connected && initialized && !recovering) {
+  if (connected) {
+    if (wasDisconnected) {
+      wasDisconnected = false;
+      status(sshTarget ? 'Connected to ' + sshTarget : 'Connected');
+    }
+  } else if (initialized && !recovering) {
+    wasDisconnected = true;
     status(sshTarget ? 'SSH disconnected · Refresh workspace to reconnect' : 'Backend unavailable · reconnecting…');
   }
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && activeSession && attention.delete(activeSession)) {
-    updateTitle();
-    renderTerminals();
+  if (!document.hidden) {
+    if (activeSession && attention.delete(activeSession)) {
+      updateTitle();
+      renderTerminals();
+    }
+    void trySilentResume();
   }
 });
+window.addEventListener('online', () => { void trySilentResume(); });
 window.addEventListener('beforeunload', (event) => {
   if ([...editors.values(), ...secondary.values()].some((editor) => editor.dirty)) { event.preventDefault(); event.returnValue = ''; }
 });

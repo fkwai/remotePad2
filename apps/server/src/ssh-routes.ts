@@ -7,7 +7,7 @@ import { request } from 'node:http';
 import { createConnection } from 'node:net';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import WebSocket, { type RawData } from 'ws';
-import { closeSsh as closeSshConnections, connectedHosts as connectedSshHosts, connectSsh, disconnectSsh, healthy, sshProgress, sshSocket as socketFor, sshWorkerOutdated, parseSsh } from './ssh.ts';
+import { closeSsh as closeSshConnections, connectedHosts as connectedSshHosts, connectSsh, disconnectSsh, healthy, resumeSsh, sshProgress, sshSocket as socketFor, sshWorkerOutdated, parseSsh } from './ssh.ts';
 
 const workerPath = /^\/api\/(?:health|files|file|download|search|preview|sessions|codex|navigation)(?:\/|\?|$)/;
 const workerSocket = /^\/ws\/(?:(?:terminal|codex)\/[^/?]+|channel)$/;
@@ -66,11 +66,18 @@ export async function registerSshRoutes(app: FastifyInstance, home = os.homedir(
         parseSsh(host);
         if(!terminals)throw new Error('SSH terminal service unavailable.');
         const existing = socketFor(host);
-        if (existing && (!(await healthy(existing)) || await sshWorkerOutdated(host))) await disconnectSsh(host).catch(() => {});
+        if (existing && (!(await healthy(existing)) || await sshWorkerOutdated(host))) await disconnectSsh(host, false).catch(() => {});
         return connectSsh(host,terminals);
       } catch (err) {
         return reply.code(502).send({ error: err instanceof Error ? err.message : String(err) });
       }
+    });
+
+    router.post<{Body:{host?:string}}>('/api/ssh/resume',async(req,reply)=>{
+      const host=req.body?.host;
+      try {parseSsh(host as string);}catch(error){return reply.code(400).send({error:(error as Error).message});}
+      try {return await resumeSsh(host!);}
+      catch(error){return reply.code(502).send({error:(error as Error).message});}
     });
 
     router.post<{Body:{host?:string}}>('/api/ssh/disconnect',async(req,reply)=>{

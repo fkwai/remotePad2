@@ -15,7 +15,10 @@ const root=fileURLToPath(new URL('../../../',import.meta.url));
 const run=promisify(execFile);
 const common=['-T','-o','StrictHostKeyChecking=ask','-o','ConnectTimeout=10','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=3'];
 interface Transport {socket:string;control:string;input:string;dir:string;workerRevision?:string;monitor?:NodeJS.Timeout}
+interface RemoteEndpoint {uid:string;channel:string;revision:string;workerRevision?:string}
 const connections=new Map<string,Transport>();
+const lastRemote=new Map<string,RemoteEndpoint>();
+const manualDisconnect=new Set<string>();
 const jobs=new Map<string,{session:Session;dir?:string;cancelled:boolean}>();
 const pending=new Map<string,Promise<void>>();
 const disconnects=new Map<string,Promise<void>>();
@@ -25,7 +28,7 @@ export function setSshEventPublisher(fn?: (event: ChannelEvent) => void) { publi
 function emitStatus(input: string) { publisher?.({ type: 'ssh.status', host: input, status: { connected: connections.has(input), ...sshProgress(input) } }); }
 function emitHosts() { publisher?.({ type: 'ssh.hosts', connected: [...connections.keys()] }); }
 function phase(input:string,value:string,error?:string){progress.set(input,{phase:value,startedAt:progress.get(input)?.startedAt||Date.now(),...(error?{error}:{})});emitStatus(input);}
-export const sshProgress=(input:string)=>({...progress.get(input),terminal:jobs.get(input)?.session.info});
+export const sshProgress=(input:string)=>({...progress.get(input),manual:manualDisconnect.has(input),terminal:jobs.get(input)?.session.info});
 export const sshSocket=(input:string)=>connections.get(input)?.socket;
 export async function sshWorkerOutdated(input:string):Promise<boolean>{
   const active=connections.get(input);
@@ -236,18 +239,21 @@ ${master} "${transport.socket}:/tmp/rp2-$uid-${runtime.channel}-$revision/api.so
       for(const line of complete){const match=line.match(/^REMOTEPAD2_PHASE=([^\r\n]+)/);if(match)phase(input,match[1]);}
     });
     job.session.process.write(displayCommand(['/bin/bash','-x',script])+'\r');
-    try {await waitCommand(result,job);} finally {watcher.dispose(); if (job.dir) { const tempDir = job.dir; job.dir = undefined; void rm(tempDir, { recursive: true, force: true }); }}
+    let remoteEndpoint: RemoteEndpoint | undefined;
+    try {
+      await waitCommand(result,job);
+      const bootstrapOut=await readFile(output,'utf8').catch(()=>'');
+      const uidMatch=[...bootstrapOut.matchAll(/^REMOTEPAD2_UID=([0-9]+)$/gm)].at(-1)?.[1];
+      const revMatch=[...bootstrapOut.matchAll(/^REMOTEPAD2_REVISION=([a-f0-9]{20})$/gm)].at(-1)?.[1];
+      if(uidMatch) remoteEndpoint={uid:uidMatch,channel:runtime.channel,revision:revMatch||revision,workerRevision:goWorker?.revision};
+    } finally {watcher.dispose(); if (job.dir) { const tempDir = job.dir; job.dir = undefined; void rm(tempDir, { recursive: true, force: true }); }}
     phase(input,'Waiting for tunnel health');
     const healthDeadline=Date.now()+30000;
     while(Date.now()<healthDeadline){
       if(job.cancelled)throw new Error('Connection cancelled.');
       if(await healthy(transport.socket)){
-        const ready=transport;connections.set(input,ready);phase(input,'Connected');emitHosts();
-        let checking=false,failures=0;
-        ready.monitor=setInterval(()=>{
-          if(checking)return;checking=true;
-          void healthy(ready.socket).then(ok=>{failures=ok?0:failures+1;if(failures>=3 && connections.get(input)===ready){connections.delete(input);phase(input,'Disconnected');emitHosts();void stopTransport(ready);}}).finally(()=>{checking=false;});
-        },15000);ready.monitor.unref();
+        if(remoteEndpoint)lastRemote.set(input,remoteEndpoint);
+        activateTransport(input,transport);
         return;
       }
       await delay(250);
@@ -255,9 +261,60 @@ ${master} "${transport.socket}:/tmp/rp2-$uid-${runtime.channel}-$revision/api.so
     throw new Error('SSH tunnel health check timed out. See terminal output.');
   } catch(error){if(transport)await stopTransport(transport);if(!job.session.info.alive && job.dir)await rm(job.dir,{recursive:true,force:true});throw error;}
 }
+function activateTransport(input:string,ready:Transport){
+  manualDisconnect.delete(input);
+  connections.set(input,ready);phase(input,'Connected');emitHosts();
+  let checking=false,failures=0;
+  ready.monitor=setInterval(()=>{
+    if(checking)return;checking=true;
+    void healthy(ready.socket).then(ok=>{failures=ok?0:failures+1;if(failures>=3 && connections.get(input)===ready){connections.delete(input);phase(input,'Disconnected');emitHosts();void stopTransport(ready);}}).finally(()=>{checking=false;});
+  },15000);ready.monitor.unref();
+}
+export async function resumeSsh(input:string){
+  parseSsh(input);
+  if(manualDisconnect.has(input))return {connected:false,manual:true};
+  const existing=connections.get(input);
+  if(existing){
+    if(await healthy(existing.socket) && !(await sshWorkerOutdated(input)))return {connected:true};
+    await stopTransport(existing).catch(()=>{});
+    if(connections.get(input)===existing){connections.delete(input);emitHosts();}
+  }
+  if(pending.has(input)||disconnects.has(input))return {connected:false};
+  const endpoint=lastRemote.get(input);
+  if(!endpoint)return {connected:false};
+  if(endpoint.workerRevision && process.env.REMOTEPAD2_REMOTE_WORKER!=='node' && !process.env.REMOTEPAD2_WORKER_ARCHIVE){
+    try { if((await workerRelease(root)).sha256.slice(0,20)!==endpoint.workerRevision)return {connected:false}; } catch {}
+  }
+  let resumed=false;
+  const task=(async()=>{
+    const {options,host}=parseSsh(input);
+    const tunnel=await mkdtemp('/tmp/rp2-ssh-');
+    const transport:Transport={input,dir:tunnel,socket:tunnel+'/api.sock',control:tunnel+'/control.sock',workerRevision:endpoint.workerRevision};
+    try {
+      const remoteSocket=`/tmp/rp2-${endpoint.uid}-${endpoint.channel}-${endpoint.revision}/api.sock`;
+      await run('ssh',[...common,...options,'-o','BatchMode=yes','-M','-S',transport.control,'-f','-N','-o','ExitOnForwardFailure=yes','-L',`${transport.socket}:${remoteSocket}`,'--',host],{timeout:10000});
+      const deadline=Date.now()+6000;
+      while(Date.now()<deadline){
+        if(await healthy(transport.socket)){
+          activateTransport(input,transport);
+          resumed=true;
+          return;
+        }
+        await delay(200);
+      }
+      await stopTransport(transport);
+    } catch {
+      await stopTransport(transport).catch(()=>{});
+    }
+  })().finally(()=>pending.delete(input));
+  pending.set(input,task);
+  await task;
+  return {connected:resumed};
+}
 export function connectSsh(input:string,terminals:TerminalService){
   parseSsh(input);
   if(disconnects.has(input))throw new Error('SSH is disconnecting. Retry when finished.');
+  manualDisconnect.delete(input);
   if(connections.has(input))return {connected:true,terminal:jobs.get(input)?.session.info};
   if(pending.has(input))return {connected:false,terminal:jobs.get(input)!.session.info};
   const session=terminals.create({name:'SSH · '+input,kind:'ssh-connect',sshTarget:input});
@@ -268,8 +325,9 @@ export function connectSsh(input:string,terminals:TerminalService){
   pending.set(input,task);
   return {connected:false,terminal:session.info};
 }
-export function disconnectSsh(input:string){
+export function disconnectSsh(input:string,manual=true){
   parseSsh(input);
+  if(manual)manualDisconnect.add(input);
   if(disconnects.has(input))return disconnects.get(input)!;
   const task=(async()=>{
     phase(input,'Disconnecting');
