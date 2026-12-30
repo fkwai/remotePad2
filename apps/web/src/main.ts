@@ -22,6 +22,7 @@ import './style.css';
 await initializeWindow();
 document.querySelector('#app')!.innerHTML = `
 <header><div class="header-left"><div id="version"></div><div id="channel"></div></div><nav id="controls"></nav><div class="header-right"><div id="layout-menu"></div><div id="host"></div></div></header>
+<div id="disconnect-banner" role="alert" hidden><span id="disconnect-text"></span><button type="button" id="disconnect-reconnect">Reconnect</button></div>
 <main id="workbench"><aside id="files-index"></aside><div id="workspace"><section id="editor" class="panel">
 <div id="editor-panes"><div id="primary-editor" class="editor-pane"><div class="tabs" id="editor-tabs"></div><div id="editor-content" class="panel-content"></div></div><div id="editor-divider" role="separator" aria-label="Editor split width" hidden></div><div id="secondary-editor" class="editor-pane" hidden><div class="tabs" id="secondary-tabs"></div><div id="secondary-content" class="panel-content"></div></div></div></section>
 <section id="terminal" class="panel"><div class="tabs" id="terminal-tabs"></div><div id="terminal-content" class="panel-content"></div></section></div><aside id="sessions-index"></aside></main>
@@ -48,11 +49,29 @@ window.addEventListener('blur', () => {
 let sessionList: SessionInfo[] = [];
 const attention = new Map<string, SessionAttention>();
 const baseTitle = sshTarget ? `${sshTarget} · RemotePad2` : 'RemotePad2';
+let disconnectedState = false;
 function updateTitle() {
   let bells = 0, unreads = 0;
   for (const state of attention.values()) { if (state.bell) bells++; else if (state.unread) unreads++; }
-  document.title = bells ? `● (${bells}) ${baseTitle}` : unreads ? `• (${unreads}) ${baseTitle}` : baseTitle;
+  const prefix = disconnectedState ? '[Disconnected] ' : '';
+  document.title = prefix + (bells ? `● (${bells}) ${baseTitle}` : unreads ? `• (${unreads}) ${baseTitle}` : baseTitle);
 }
+function setDisconnected(disconnected: boolean, detail?: string) {
+  disconnectedState = disconnected;
+  const appEl = document.getElementById('app');
+  const banner = get('disconnect-banner');
+  const text = get('disconnect-text');
+  const btn = get('disconnect-reconnect') as HTMLButtonElement;
+  appEl?.classList.toggle('disconnected', disconnected);
+  banner.hidden = !disconnected;
+  if (disconnected) {
+    text.textContent = detail || (sshTarget ? `Disconnected from ${sshTarget} · remote shells are kept running` : 'Backend unavailable · reconnecting…');
+    btn.disabled = Boolean(recovering);
+    btn.textContent = recovering ? 'Reconnecting…' : 'Reconnect';
+  }
+  updateTitle();
+}
+get('disconnect-reconnect').onclick = () => { void recoverWorkspace(); };
 document.title = baseTitle;
 const panels = new Layout(get);
 const visibility = panels.visible;
@@ -413,6 +432,10 @@ async function recoverWorkspace(){
   const savedVisibility={...visibility};
   const connection=remote.ensure();setWorkspaceReady(connection);
   recovering=(async()=>{
+    if (disconnectedState) {
+      const btn = get('disconnect-reconnect') as HTMLButtonElement;
+      btn.disabled = true; btn.textContent = 'Reconnecting…';
+    }
     await connection;
     if(!initialized){await start(savedVisibility);initialized=true;}else{
       const health=await api<{hostname:string}>('/api/health');showMachine(health.hostname);await refresh();
@@ -423,8 +446,19 @@ async function recoverWorkspace(){
     }
     await Promise.all([files.refresh(),sessions.refresh()]);
     workspaceChannel.start();
+    setDisconnected(false);
     status(sshTarget?'Connected to '+sshTarget:'Workspace refreshed');
-  })().catch(error=>{status((error as Error).message);}).finally(()=>{recovering=undefined;});
+  })().catch(error=>{
+    const msg=(error as Error).message;
+    status(msg);
+    if (sshTarget) setDisconnected(true, `${sshTarget} disconnected · ${msg}`);
+  }).finally(()=>{
+    recovering=undefined;
+    if (disconnectedState) {
+      const btn = get('disconnect-reconnect') as HTMLButtonElement;
+      btn.disabled = false; btn.textContent = 'Reconnect';
+    }
+  });
   return recovering;
 }
 workspaceChannel.on((event) => {
@@ -491,12 +525,14 @@ async function trySilentResume() {
 }
 workspaceChannel.onState((connected) => {
   if (connected) {
-    if (wasDisconnected) {
+    if (wasDisconnected || disconnectedState) {
       wasDisconnected = false;
+      setDisconnected(false);
       status(sshTarget ? 'Connected to ' + sshTarget : 'Connected');
     }
   } else if (initialized && !recovering) {
     wasDisconnected = true;
+    setDisconnected(true);
     status(sshTarget ? 'SSH disconnected · Refresh workspace to reconnect' : 'Backend unavailable · reconnecting…');
   }
 });
