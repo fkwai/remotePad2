@@ -156,7 +156,7 @@ test('editor uses bottom source toggle, menu save and shared editable split pane
   await row(page,'README.md').locator('.tree-name').click();
   await expect(page.getByRole('button',{name:'Save',exact:true})).toHaveCount(0);
   const mode=page.getByRole('button',{name:'Show source',exact:true});
-  await expect(mode.locator('..')).toHaveClass('editor-status');
+  await expect(mode.locator('..')).toHaveClass('editor-path-bar');
   await mode.click();
   await page.getByRole('textbox',{name:'File content'}).fill('# Shared buffer\n');
   await page.getByRole('button',{name:'Split the editor in two',exact:true}).click();

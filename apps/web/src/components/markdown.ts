@@ -14,11 +14,11 @@ md.use({
         return idx >= 0 ? idx : undefined;
       },
       tokenizer(src: string) {
-        const dollar = /^\$\$([\s\S]+?)\$\$(?:\n|$)/.exec(src);
+        const dollar = /^[ \t]*\$\$([\s\S]+?)\$\$[ \t]*(?:\r?\n|$)/.exec(src);
         if (dollar) {
           return { type: 'blockMath', raw: dollar[0], text: dollar[1].trim() };
         }
-        const bracket = /^\\\[([\s\S]+?)\\\](?:\n|$)/.exec(src);
+        const bracket = /^[ \t]*\\\[([\s\S]+?)\\\][ \t]*(?:\r?\n|$)/.exec(src);
         if (bracket) {
           return { type: 'blockMath', raw: bracket[0], text: bracket[1].trim() };
         }
@@ -37,14 +37,20 @@ md.use({
       },
       tokenizer(src: string) {
         // Inline display math $$...$$ inside a paragraph
-        const dbl = /^\$\$([^\n]+?)\$\$/.exec(src);
+        const dbl = /^\$\$([\s\S]+?)\$\$/.exec(src);
         if (dbl) {
           return { type: 'inlineMath', raw: dbl[0], text: dbl[1].trim(), display: true };
         }
-        // Standard inline math $...$ (must not start/end with space, must not be $$)
-        const sgl = /^\$(?!\$|\s)((?:\\.|[^$\\\n])+?)(?<!\s)\$(?!\$)/.exec(src);
+        // Standard inline math $...$ (allows inner whitespace if it looks like LaTeX; avoids plain currency like "$5 and $10")
+        const sgl = /^\$(?!\$)((?:\\.|[^$\\\n])+?)\$(?!\$)/.exec(src);
         if (sgl) {
-          return { type: 'inlineMath', raw: sgl[0], text: sgl[1], display: false };
+          const inner = sgl[1];
+          const trimmed = inner.trim();
+          const hasOuterSpace = /^\s|\s$/.test(inner);
+          const looksCurrency = /^\d[\d,.]*\s/.test(trimmed);
+          if (trimmed && !looksCurrency && (!hasOuterSpace || /[\\^_=+\-*/()[\]{}]/.test(trimmed))) {
+            return { type: 'inlineMath', raw: sgl[0], text: trimmed, display: false };
+          }
         }
         // \( ... \)
         const paren = /^\\\(([\s\S]+?)\\\)/.exec(src);

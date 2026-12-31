@@ -31,6 +31,8 @@ app.addHook('onRequest', async (request, reply) => {
   const origin = request.headers.origin;
   const allowed = new Set([`http://127.0.0.1:${publicPort}`, `http://localhost:${publicPort}`,
     'http://127.0.0.1:6021', 'http://localhost:6021']);
+  const isStaticAsset = (request.method === 'GET' || request.method === 'HEAD') && request.url.startsWith('/assets/');
+  if (isStaticAsset && allowed.has(`http://${request.headers.host}`)) return;
   const site = request.headers['sec-fetch-site'];
   if (!allowed.has(`http://${request.headers.host}`) || (origin && !allowed.has(origin)) || site === 'cross-site') {
     return reply.code(403).send({ error: 'Open RemotePad2 from its local address.' });

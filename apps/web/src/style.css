@@ -86,8 +86,8 @@ footer { padding: 6px 16px; color: #a7afb6; font-size: 11px; border-top: 1px sol
 .context-menu button { display: flex; width: 100%; justify-content: space-between; gap: 24px; text-align: left; }
 .context-menu small { color: #99a4ac; }
 .folder-body { position: absolute; inset: 0; display: flex; flex-direction: column; font-size: 12px; }
-.folder-toolbar { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid #353c42; }
-.folder-toolbar input { margin: 0; flex: 1; min-width: 30px; }
+.folder-toolbar { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid #2c3034; background: #191c1f; min-height: 34px; flex-shrink: 0; }
+.folder-toolbar input { margin: 0; flex: 1; min-width: 30px; padding: 4px 8px; font: 11px ui-monospace, Menlo, Consolas, monospace; border-radius: 3px; }
 .folder-items { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill,minmax(100px,1fr)); align-content: start; gap: 4px; padding: 8px; }
 .folder-item { display: flex; flex-direction: column; align-items: center; gap: 6px; overflow-wrap: anywhere; padding: 12px 4px; }
 .folder-icon { font-size: 28px; color: #91b5d3; }
@@ -292,11 +292,12 @@ button.icon-button { display: inline-flex; align-items: center; justify-content:
 .session-state.live { color: #8ad3b4; }
 .session-empty { color: #8e999f; font-size: 11px; padding: 6px; }
 .sessions-index .index-modes > .icon-button { width: 28px; margin-left: auto; }
-.editor-path-bar { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid #262a2e; background: #191c1f; min-height: 26px; flex-shrink: 0; }
-.editor-path-text { flex: 1; min-width: 0; font: 11px ui-monospace, Menlo, Consolas, monospace; color: #8b95a6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.editor-path-text:hover { color: #dee3e7; }
-.editor-path-bar > button.icon-button { width: 22px; height: 22px; padding: 3px; color: #8b95a6; }
+.editor-path-bar { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid #2c3034; background: #191c1f; min-height: 34px; flex-shrink: 0; }
+.editor-path-text { flex: 1; min-width: 0; padding: 4px 8px; background: #202428; border: 1px solid #353c42; border-radius: 3px; font: 11px ui-monospace, Menlo, Consolas, monospace; color: #a7afb6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.editor-path-text:hover { color: #dee3e7; border-color: #41494f; }
+.editor-path-bar > button.icon-button { width: 26px; height: 26px; padding: 4px; color: #8b95a6; }
 .editor-path-bar > button.icon-button:hover, .editor-path-bar > button.icon-button.copied { color: #a6d3b4; }
+.editor-path-bar > button.editor-mode-btn { padding: 3px 7px; font: 11px ui-monospace, Menlo, monospace; color: #a7afb6; height: 26px; }
 .code-view { font: 12px/1.55 ui-monospace, Menlo, Consolas, monospace; padding: 8px 0; tab-size: 2; }
 .code-row { display: flex; padding: 0 12px 0 0; }
 .code-row:hover { background: #ffffff06; }

@@ -14,13 +14,11 @@ export class EditorPanel {
   private mode?: HTMLButtonElement;
   private scale = 1;
   private saving = false;
-  private info = document.createElement('span');
   private drawGeneration = 0;
+  private imageBust = 0;
   dirty = false;
   constructor(private file: FileContent, private changed: () => void, private status: (message: string) => void) {
     this.element.className = 'editor-body';
-    const toolbar = document.createElement('div');
-    toolbar.className = 'editor-status';
     const image = isImage(file.path);
     const code = isCodeFile(file.path);
     const canRender = image || code || /\.(md|markdown|html?|json|jsonl|ndjson|csv|tsv|log)$/i.test(file.path);
@@ -39,7 +37,22 @@ export class EditorPanel {
       });
     }), 'Copy full path', 'copy');
     pathText.onclick = () => copyPath.click();
-    pathBar.append(pathText, copyPath);
+    const refreshBtn = iconControl(button('', () => void this.reload()), 'Refresh file', 'refresh');
+    pathBar.append(pathText);
+    if (canRender && !image) {
+      this.mode = button('</>', () => this.toggle(), 'Show source / rendered · Ctrl/⌘+L');
+      this.mode.className = 'editor-mode-btn';
+      this.mode.setAttribute('aria-label', 'Show source');
+      pathBar.append(this.mode);
+    }
+    if (image) {
+      pathBar.append(
+        button('−', () => this.zoom(-0.1), 'Zoom out'),
+        button('100%', () => { this.scale = 1; this.zoom(0); }, 'Reset zoom'),
+        button('+', () => this.zoom(0.1), 'Zoom in'),
+      );
+    }
+    pathBar.append(refreshBtn, copyPath);
     this.preview.className = 'rendered-view';
     this.preview.setAttribute('aria-label', 'Rendered file');
     this.preview.hidden = true;
@@ -47,22 +60,13 @@ export class EditorPanel {
     this.text.setAttribute('aria-label', 'File content');
     this.text.value = file.content;
     this.text.oninput = () => { this.dirty = this.text.value !== this.file.content; changed(); };
-    if (canRender && !image) {
-      this.mode = button('</>', () => this.toggle(), 'Show source / rendered · Ctrl/⌘+L');
-      this.mode.setAttribute('aria-label', 'Show source');
-      toolbar.append(this.mode);
-    }
-    if (image) {
-      toolbar.append(button('−', () => this.zoom(-0.1), 'Zoom out'),
-        button('100%', () => { this.scale = 1; this.zoom(0); }, 'Reset zoom'),
-        button('+', () => this.zoom(0.1), 'Zoom in'));
-    }
     this.element.tabIndex = -1;
     this.element.onkeydown = (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !image) { event.preventDefault(); void this.save(); }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l' && canRender && !image) { event.preventDefault(); this.toggle(); }
     };
     this.element.oncontextmenu = (event) => menu(event, [
+      { label: 'Refresh', action: () => void this.reload() },
       { label: 'Download', action: () => void downloadFile(this.file.path).catch((err) => this.status((err as Error).message)) },
       { label: 'Copy full path', action: () => void copyText(this.file.path).then((ok) => { if (ok) this.status('Copied ' + this.file.path); }) },
       ...(!image ? [{ label: 'Save', hint: 'Ctrl/⌘+S', action: () => void this.save() }] : []),
@@ -79,9 +83,7 @@ export class EditorPanel {
     this.preview.addEventListener('wheel', (event) => {
       if (image && event.ctrlKey) { event.preventDefault(); this.zoom(event.deltaY < 0 ? 0.1 : -0.1); }
     }, { passive: false });
-    this.info.className = 'editor-status-info'; this.info.textContent = file.path.split('/').pop() || '';
-    toolbar.append(this.info);
-    this.element.append(pathBar, this.text, this.preview, toolbar);
+    this.element.append(pathBar, this.text, this.preview);
     if (canRender) this.toggle();
   }
   private zoom(delta: number) {
@@ -95,9 +97,28 @@ export class EditorPanel {
     this.preview.hidden = !this.rendered;
     this.mode?.setAttribute('aria-pressed', String(!this.rendered));
     this.mode?.setAttribute('aria-label', this.rendered ? 'Show source' : 'Show rendered');
-    this.info.textContent = this.rendered ? 'Rendered' : 'Source';
     if (!this.rendered) { this.text.focus(); return; }
     await this.draw();
+  }
+  async reload() {
+    if (isImage(this.file.path)) {
+      this.imageBust = Date.now();
+      if (this.rendered) await this.draw();
+      this.status('Refreshed ' + this.file.path);
+      return;
+    }
+    if (this.dirty && !confirm('Discard unsaved changes and reload from disk?')) return;
+    try {
+      const latest = await api<FileContent>('/api/file?path=' + encodeURIComponent(this.file.path));
+      this.file = latest;
+      this.text.value = latest.content;
+      this.dirty = false;
+      this.changed();
+      if (this.rendered) await this.draw();
+      this.status('Refreshed ' + this.file.path);
+    } catch (error) {
+      this.status((error as Error).message);
+    }
   }
   private async draw() {
     const generation = ++this.drawGeneration;
@@ -108,7 +129,7 @@ export class EditorPanel {
         const image = document.createElement('img');
         const url = await previewUrl(this.file.path);
         if (generation !== this.drawGeneration) return;
-        image.src = url;
+        image.src = this.imageBust ? `${url}${url.includes('?') ? '&' : '?'}t=${this.imageBust}` : url;
         image.alt = this.file.path.split('/').pop() || '';
         image.onerror = () => this.status('Image could not be loaded: ' + this.file.path);
         this.preview.classList.add('image-view');

@@ -15,7 +15,7 @@ function allowed(req: IncomingMessage) {
   const host = req.headers.host || '';
   if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) return false;
   if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '')) return false;
-  const opaquePreview = ['GET', 'HEAD'].includes(req.method || '') && /^\/(main|dev|nightly)\/api\/(preview\/|ssh\/[^/]+\/proxy\/preview\/)/.test(req.url || '');
+  const opaquePreview = ['GET', 'HEAD'].includes(req.method || '') && /^\/(main|dev|nightly)\/(?:api\/(?:preview\/|ssh\/[^/]+\/proxy\/preview\/)|assets\/)/.test(req.url || '');
   return opaquePreview || ((!req.headers.origin || req.headers.origin === 'http://' + host) && req.headers['sec-fetch-site'] !== 'cross-site');
 }
 export function createGateway(options: GatewayOptions) {
