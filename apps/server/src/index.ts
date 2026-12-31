@@ -57,7 +57,12 @@ events.register(app, {
 const web = process.env.REMOTEPAD2_APP_ROOT
   ? path.join(process.env.REMOTEPAD2_APP_ROOT, 'apps/web/dist')
   : fileURLToPath(new URL('../../web/dist/', import.meta.url));
-if (!workerSocket && existsSync(path.join(web, 'index.html'))) await app.register(staticFiles, { root: web });
+if (!workerSocket && existsSync(path.join(web, 'index.html'))) await app.register(staticFiles, {
+  root: web,
+  setHeaders(res, filePath) {
+    if (/\.(woff2?|ttf)$/i.test(filePath)) res.setHeader('Access-Control-Allow-Origin', '*');
+  },
+});
 if (workerSocket) {
   const { unlink } = await import('node:fs/promises');
   await unlink(workerSocket).catch(() => {});

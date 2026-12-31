@@ -1,8 +1,8 @@
-import { marked } from 'marked';
 import type { FileContent } from '@remotepad2/protocol';
 import { api, button } from '../api';
 import { copyText, isCodeFile, renderCode } from './highlight';
 import { iconControl } from './icons';
+import { renderMarkdownDocument } from './markdown';
 import { menu } from './menu';
 import { downloadFile, isImage, jsonTree, previewUrl, table } from './render';
 
@@ -120,8 +120,7 @@ export class EditorPanel {
         frame.setAttribute('sandbox', html ? 'allow-scripts allow-downloads' : 'allow-downloads');
         const base = new URL(await previewUrl(this.file.path), location.origin).href;
         if (generation !== this.drawGeneration) return;
-        const style = '<style>body{font:13px/1.65 system-ui;margin:16px;overflow-wrap:anywhere;color:#dce2e6;background:#191c1f}h1{font-size:22px}h2{font-size:18px}pre{overflow:auto;padding:10px;background:#111416}code{font:12px/1.6 monospace}img{max-width:100%}a{color:#a6d3b4}table{border-collapse:collapse}td,th{border:1px solid #485058;padding:5px 10px}</style>';
-        frame.srcdoc = '<base href="' + base + '">' + (html ? content : style + marked.parse(content, { async: false }));
+        frame.srcdoc = html ? '<base href="' + base + '">' + content : renderMarkdownDocument(content, base);
         this.preview.append(frame);
       } else if (/\.json$/i.test(this.file.path)) {
         this.preview.append(jsonTree(JSON.parse(content)));
